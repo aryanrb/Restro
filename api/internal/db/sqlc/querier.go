@@ -111,6 +111,30 @@ type Querier interface {
 	CloseOrder(ctx context.Context, id uuid.UUID) (int64, error)
 	// The opening note is kept; the close-out note goes in closing_note.
 	CloseShift(ctx context.Context, arg CloseShiftParams) (Shift, error)
+	ConsoleAddNote(ctx context.Context, arg ConsoleAddNoteParams) (RestaurantNote, error)
+	ConsoleDecidePaymentReport(ctx context.Context, arg ConsoleDecidePaymentReportParams) error
+	ConsoleGetBillingMode(ctx context.Context, restaurantID uuid.UUID) (string, error)
+	ConsoleGetPaymentReportForUpdate(ctx context.Context, id uuid.UUID) (ConsoleGetPaymentReportForUpdateRow, error)
+	ConsoleGetRestaurantForUpdate(ctx context.Context, id uuid.UUID) (Restaurant, error)
+	// The notes of the given restaurants, oldest first.
+	ConsoleListNotes(ctx context.Context, restaurantIds []uuid.UUID) ([]RestaurantNote, error)
+	// Every payment report, newest first (the screenshot is not listed).
+	ConsoleListPaymentReports(ctx context.Context) ([]ConsoleListPaymentReportsRow, error)
+	// Every restaurant matching filter (ILIKE pattern over name, owner email and
+	// mobile; '' = all), with its owner's email, billing mode, how many setup
+	// checklist steps are done (spec 5.2) and whether another restaurant has the
+	// same non-empty PAN.
+	ConsoleListRestaurants(ctx context.Context, filter string) ([]ConsoleListRestaurantsRow, error)
+	// The restaurant's first owner with a login email.
+	ConsoleOwnerEmail(ctx context.Context, restaurantID pgtype.UUID) (string, error)
+	// The operator's switch between ESTIMATE and TAX_INVOICE (spec 5.8). Bumps the
+	// settings version so an open settings form reloads.
+	ConsoleSetBillingMode(ctx context.Context, arg ConsoleSetBillingModeParams) error
+	ConsoleSetFounding(ctx context.Context, arg ConsoleSetFoundingParams) (Restaurant, error)
+	// A confirmed payment: paid until the given time and no longer paused.
+	ConsoleSetPaidUntil(ctx context.Context, arg ConsoleSetPaidUntilParams) (Restaurant, error)
+	ConsoleSetPaused(ctx context.Context, arg ConsoleSetPausedParams) (Restaurant, error)
+	ConsoleSetTrialEndsAt(ctx context.Context, arg ConsoleSetTrialEndsAtParams) (Restaurant, error)
 	CountActiveOwners(ctx context.Context, restaurantID pgtype.UUID) (int64, error)
 	// --- pushes ---
 	CountDayAlertPushes(ctx context.Context, arg CountDayAlertPushesParams) (int32, error)
@@ -119,6 +143,7 @@ type Querier interface {
 	CountItemsUsingStation(ctx context.Context, stationID uuid.UUID) (int64, error)
 	CountOpenOrders(ctx context.Context) (int32, error)
 	CountOpenTables(ctx context.Context) (int32, error)
+	CountOperators(ctx context.Context) (int64, error)
 	CountPendingGuestOrders(ctx context.Context, tableID uuid.UUID) (int64, error)
 	CountPurchaseReturns(ctx context.Context, purchaseID uuid.UUID) (int32, error)
 	CountRestaurantUsers(ctx context.Context, restaurantID pgtype.UUID) (int64, error)
@@ -408,7 +433,8 @@ type Querier interface {
 	ListReservationsBetween(ctx context.Context, arg ListReservationsBetweenParams) ([]ListReservationsBetweenRow, error)
 	// Every restaurant, for background jobs that run once per restaurant.
 	ListRestaurantIDs(ctx context.Context) ([]uuid.UUID, error)
-	// Restro operator console (ConsoleService). Filled in by Task 8.
+	// Restro operator console (ConsoleService). Every query here runs unscoped
+	// (tenant.Unscoped) or inside a transaction scoped to the affected restaurant.
 	ListRestaurantNotes(ctx context.Context, restaurantID uuid.UUID) ([]RestaurantNote, error)
 	// Restaurants a user may work at, via their memberships.
 	ListRestaurantsForUser(ctx context.Context, userID uuid.UUID) ([]Restaurant, error)
