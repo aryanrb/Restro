@@ -72,7 +72,8 @@ func New(d Deps) *echo.Echo {
 		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
 	})
 	// Shared interceptor chain for every Connect service: load the session (outer),
-	// validate the request (protovalidate), map service errors to ErrorInfo (inner).
+	// validate the request (protovalidate), map service errors to ErrorInfo, block
+	// order/bill mutations of a PAUSED restaurant (inner).
 	// Suspicious-activity rules run on every audit_log write (audit/hook).
 	alerts.Install(d.Log)
 	// Web Push for alert notifications; off unless VAPID keys are configured.
@@ -84,6 +85,9 @@ func New(d Deps) *echo.Echo {
 		authSvc.Interceptor(),
 		connectvalidate.NewInterceptor(),
 		connecterr.Interceptor(),
+		// A PAUSED restaurant may not create orders or bills (SUBSCRIPTION_PAUSED);
+		// needs the actor (session interceptor) and renders via connecterr (outer).
+		subscription.PauseInterceptor(),
 		// Stock events (stock.low / stock.86suggest / stock.updated) written by any
 		// request — order sends, voids, counter sales, waste, counts — are broadcast
 		// only once the handler succeeded (its transaction committed).

@@ -160,6 +160,7 @@ type Querier interface {
 	CreateOrderItemModifier(ctx context.Context, arg CreateOrderItemModifierParams) error
 	CreateOrganisation(ctx context.Context, name string) (Organisation, error)
 	CreatePayment(ctx context.Context, arg CreatePaymentParams) (Payment, error)
+	CreatePaymentReport(ctx context.Context, arg CreatePaymentReportParams) (CreatePaymentReportRow, error)
 	CreateRepayment(ctx context.Context, arg CreateRepaymentParams) (uuid.UUID, error)
 	// A voided repayment from a closed shift, counted back in the voider's open shift.
 	CreateRepaymentAdjustment(ctx context.Context, arg CreateRepaymentAdjustmentParams) error
@@ -253,9 +254,12 @@ type Querier interface {
 	GetOrderCloseState(ctx context.Context, id uuid.UUID) (GetOrderCloseStateRow, error)
 	GetOrderItem(ctx context.Context, id uuid.UUID) (OrderItem, error)
 	GetOrderItemByClientID(ctx context.Context, clientID uuid.UUID) (OrderItem, error)
-	// Subscription and payment reports (SubscriptionService). Filled in by Task 5.
-	// The restaurant's pending payment report (at most one), if any.
-	GetPendingPaymentReport(ctx context.Context) (PaymentReport, error)
+	// Subscription and payment reports (SubscriptionService). The restaurant row
+	// itself is read with tenancy.sql's GetRestaurant. Every query names its
+	// restaurant explicitly (RLS is defence in depth: the console calls these
+	// unscoped, where RLS filters nothing).
+	// The restaurant's pending payment report (at most one), without the image.
+	GetPendingPaymentReport(ctx context.Context, restaurantID uuid.UUID) (GetPendingPaymentReportRow, error)
 	// Idempotency ---------------------------------------------------------------
 	GetProcessedCommand(ctx context.Context, commandID uuid.UUID) ([]byte, error)
 	GetPurchaseRow(ctx context.Context, id uuid.UUID) (GetPurchaseRowRow, error)
@@ -496,6 +500,8 @@ type Querier interface {
 	LockReservation(ctx context.Context, id uuid.UUID) (Reservation, error)
 	// Serialises booking writes so two overlapping bookings can't both pass the clash check.
 	LockReservations(ctx context.Context) error
+	// Serialises payment reports of one restaurant (one PENDING report at a time).
+	LockRestaurant(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	// Serialises balance checks (payments, bills, returns) per supplier.
 	LockSupplier(ctx context.Context, id uuid.UUID) (Supplier, error)
 	LockSupplierPayment(ctx context.Context, id uuid.UUID) (SupplierPayment, error)

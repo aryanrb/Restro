@@ -22,7 +22,7 @@ Resume rule: a task is done only when its box is ticked here **and** its commit 
 - [x] Task 2 — `restaurant_id` on every per-restaurant table
 - [x] Task 3 — Request scoping + row-level security + realtime/background scoping
 - [x] Task 4 — Contracts and schema for the four signup services (skeletons)
-- [ ] Task 5 — SubscriptionService + pause enforcement
+- [x] Task 5 — SubscriptionService + pause enforcement
 - [ ] Task 6 — AccountService (signup, verify, reset, Google)
 - [ ] Task 7 — SetupService (checklist)
 - [ ] Task 8 — ConsoleService (Restro operators)
@@ -332,3 +332,9 @@ Repo: `restaurant-management` (branch `feat/signup-backend`), dir `web/`.
 - Task 4: Ruling: `restaurant_notes` also gets `DEFAULT app_restaurant_id()` and the tenant RLS policy (plan was silent); the console reaches it unscoped — cost if wrong: none.
 - Task 4: Ruling: `googleauth` verifies ID tokens through Google's tokeninfo endpoint (checks aud = GOOGLE_CLIENT_ID, issuer, email_verified) instead of local JWKS signature checks — no new dependency; one HTTPS call per Google sign-in, which is rare — cost if wrong: swap in a JWKS verifier behind the same `Verifier` interface.
 - Task 4: Ruling: `mail.New(mail.Config{SMTPURL, From, Env}, log)` takes a small config struct rather than `*config.Config` (no mail→config import); the dev route answers JSON `{"code": "<6 digits or empty>"}` — Task 9's e2e reads `.code` — cost if wrong: trivial.
+- Task 5: Ruling: `GetPendingPaymentReport` now takes the restaurant id (and omits the image column) instead of relying on RLS alone — the console calls subscription queries unscoped, where RLS filters nothing and the old query would return any restaurant's report — cost if wrong: a parallel caller of the old no-arg query fails to compile at merge (trivial fix).
+- Task 5: Ruling: one PENDING report at a time is enforced by `LockRestaurant` (`SELECT … FOR UPDATE` on the restaurant row) inside the ReportPayment tx, not a partial unique index — a new migration number would collide with parallel Tasks 6–8 — cost if wrong: add a partial unique index in a later migration.
+- Task 5: Ruling: `PauseInterceptor()` takes no `q` (plan said `PauseInterceptor(q)`) — the session interceptor already loads the request's restaurant row into `Actor.Restaurant` every request, so no extra query; it sits after `connecterr.Interceptor()` so its `*connecterr.Error` is rendered — cost if wrong: none.
+- Task 5: Ruling: blocked procedures are every OrderService mutation (CreateOrder, AddItems, SendItems, VoidItem, MarkServed, TransferTable, MergeTables, SetGuestCount), BillingService IssueBill/IssueFullBill/SplitByItem/RecordPayment/CounterSale (there is no "PayBill"), GuestDeskService AcceptGuestOrder; CancelInvoice, MarkPrinted, previews and all reads stay open; public `SubmitGuestOrder` checks in `guest.SubmitOrder` right after `enter` — cost if wrong: edit the `blocked` map.
+- Task 5: Ruling: `subscription.Load(ctx, q)` reads the restaurant from `tenant.RestaurantID(ctx)` (console: `tenant.WithRestaurant(ctx, id)` then Load); `grace_ends_at` is sent only while GRACE and `verify_by` only while unverified; exported helpers `IsPaused(r)` and `PausedError()` for other packages — cost if wrong: none.
+- Task 5: Ruling: `TestSignupServicesMounted` no longer expects 501 from SubscriptionService; it checks GetSubscription answers 401 logged out (still proves it is mounted) — merge note: Tasks 6–8 edit the same map — cost if wrong: trivial merge conflict.

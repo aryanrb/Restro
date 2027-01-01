@@ -7,30 +7,107 @@ package sqlc
 
 import (
 	"context"
+	"time"
+
+	"github.com/google/uuid"
 )
 
-const getPendingPaymentReport = `-- name: GetPendingPaymentReport :one
-
-SELECT id, restaurant_id, amount_npr, method, reference, image, reported_at, status, reason, decided_by, decided_at FROM payment_reports WHERE status = 'PENDING' ORDER BY reported_at DESC LIMIT 1
+const createPaymentReport = `-- name: CreatePaymentReport :one
+INSERT INTO payment_reports (restaurant_id, amount_npr, method, reference, image)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, restaurant_id, amount_npr, method, reference, reported_at, status, reason
 `
 
-// Subscription and payment reports (SubscriptionService). Filled in by Task 5.
-// The restaurant's pending payment report (at most one), if any.
-func (q *Queries) GetPendingPaymentReport(ctx context.Context) (PaymentReport, error) {
-	row := q.db.QueryRow(ctx, getPendingPaymentReport)
-	var i PaymentReport
+type CreatePaymentReportParams struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	AmountNpr    int64     `json:"amount_npr"`
+	Method       string    `json:"method"`
+	Reference    string    `json:"reference"`
+	Image        []byte    `json:"image"`
+}
+
+type CreatePaymentReportRow struct {
+	ID           uuid.UUID `json:"id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	AmountNpr    int64     `json:"amount_npr"`
+	Method       string    `json:"method"`
+	Reference    string    `json:"reference"`
+	ReportedAt   time.Time `json:"reported_at"`
+	Status       string    `json:"status"`
+	Reason       string    `json:"reason"`
+}
+
+func (q *Queries) CreatePaymentReport(ctx context.Context, arg CreatePaymentReportParams) (CreatePaymentReportRow, error) {
+	row := q.db.QueryRow(ctx, createPaymentReport,
+		arg.RestaurantID,
+		arg.AmountNpr,
+		arg.Method,
+		arg.Reference,
+		arg.Image,
+	)
+	var i CreatePaymentReportRow
 	err := row.Scan(
 		&i.ID,
 		&i.RestaurantID,
 		&i.AmountNpr,
 		&i.Method,
 		&i.Reference,
-		&i.Image,
 		&i.ReportedAt,
 		&i.Status,
 		&i.Reason,
-		&i.DecidedBy,
-		&i.DecidedAt,
 	)
 	return i, err
+}
+
+const getPendingPaymentReport = `-- name: GetPendingPaymentReport :one
+
+SELECT id, restaurant_id, amount_npr, method, reference, reported_at, status, reason
+FROM payment_reports
+WHERE restaurant_id = $1 AND status = 'PENDING'
+ORDER BY reported_at DESC
+LIMIT 1
+`
+
+type GetPendingPaymentReportRow struct {
+	ID           uuid.UUID `json:"id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	AmountNpr    int64     `json:"amount_npr"`
+	Method       string    `json:"method"`
+	Reference    string    `json:"reference"`
+	ReportedAt   time.Time `json:"reported_at"`
+	Status       string    `json:"status"`
+	Reason       string    `json:"reason"`
+}
+
+// Subscription and payment reports (SubscriptionService). The restaurant row
+// itself is read with tenancy.sql's GetRestaurant. Every query names its
+// restaurant explicitly (RLS is defence in depth: the console calls these
+// unscoped, where RLS filters nothing).
+// The restaurant's pending payment report (at most one), without the image.
+func (q *Queries) GetPendingPaymentReport(ctx context.Context, restaurantID uuid.UUID) (GetPendingPaymentReportRow, error) {
+	row := q.db.QueryRow(ctx, getPendingPaymentReport, restaurantID)
+	var i GetPendingPaymentReportRow
+	err := row.Scan(
+		&i.ID,
+		&i.RestaurantID,
+		&i.AmountNpr,
+		&i.Method,
+		&i.Reference,
+		&i.ReportedAt,
+		&i.Status,
+		&i.Reason,
+	)
+	return i, err
+}
+
+const lockRestaurant = `-- name: LockRestaurant :one
+SELECT id FROM restaurants WHERE id = $1 FOR UPDATE
+`
+
+// Serialises payment reports of one restaurant (one PENDING report at a time).
+func (q *Queries) LockRestaurant(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockRestaurant, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
 }

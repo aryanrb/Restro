@@ -18,6 +18,7 @@ import (
 	"github.com/oneaccord/restro/api/internal/money"
 	"github.com/oneaccord/restro/api/internal/orders"
 	"github.com/oneaccord/restro/api/internal/realtime"
+	"github.com/oneaccord/restro/api/internal/subscription"
 )
 
 // Public GuestService: nothing here reads the session. Every call is identified
@@ -49,6 +50,14 @@ func (s *Service) SubmitOrder(ctx context.Context, req *restaurantv1.SubmitGuest
 	ctx, t, err := s.enter(ctx, req.GetTableCode())
 	if err != nil {
 		return nil, err
+	}
+	// No session here, so the pause interceptor cannot see the restaurant.
+	r, err := s.q.GetRestaurant(ctx, t.RestaurantID)
+	if err != nil {
+		return nil, connecterr.Internal(err)
+	}
+	if subscription.IsPaused(r) {
+		return nil, subscription.PausedError()
 	}
 	on, _, err := orderingOn(ctx, s.q, t)
 	if err != nil {

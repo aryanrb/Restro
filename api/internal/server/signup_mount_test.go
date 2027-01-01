@@ -14,15 +14,14 @@ import (
 )
 
 // The four signup services are mounted under /api: their skeletons answer
-// unimplemented (HTTP 501), not 404.
+// unimplemented (HTTP 501), not 404; implemented ones answer logged-out callers 401.
 func TestSignupServicesMounted(t *testing.T) {
 	h := server.New(server.Deps{Cfg: &config.Config{Env: "dev"}, Log: zap.NewNop(), Hub: realtime.NewHub()})
 	for path, body := range map[string]string{
 		"/api/restaurant.v1.AccountService/Signup": `{"name":"Ram","restaurantName":"Momo House","email":"ram@example.com",` +
 			`"mobile":"9800000000","password":"secret123","language":"LANGUAGE_EN"}`,
-		"/api/restaurant.v1.SubscriptionService/GetSubscription": `{}`,
-		"/api/restaurant.v1.SetupService/GetChecklist":           `{}`,
-		"/api/restaurant.v1.ConsoleService/ListRestaurants":      `{}`,
+		"/api/restaurant.v1.SetupService/GetChecklist":      `{}`,
+		"/api/restaurant.v1.ConsoleService/ListRestaurants": `{}`,
 	} {
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -31,6 +30,14 @@ func TestSignupServicesMounted(t *testing.T) {
 		if rec.Code != http.StatusNotImplemented || !strings.Contains(rec.Body.String(), "unimplemented") {
 			t.Fatalf("%s: status = %d, want 501 unimplemented (%s)", path, rec.Code, rec.Body.String())
 		}
+	}
+	// Implemented: logged out it answers 401, not 404.
+	req := httptest.NewRequest(http.MethodPost, "/api/restaurant.v1.SubscriptionService/GetSubscription", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("GetSubscription: status = %d, want 401 (%s)", rec.Code, rec.Body.String())
 	}
 }
 
