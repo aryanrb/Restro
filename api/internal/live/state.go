@@ -23,6 +23,20 @@ func orderState(items []lineState, billRequested bool) restaurantv1.LiveState {
 			live = append(live, i)
 		}
 	}
+	// Paid with only food on the pass left (billed before the waiter served): the
+	// table has paid (web ruling, redesign Task 6).
+	if len(live) > 0 {
+		paid := true
+		for _, i := range live {
+			if !i.billed || (i.status != "READY" && i.status != "SERVED") {
+				paid = false
+				break
+			}
+		}
+		if paid {
+			return restaurantv1.LiveState_LIVE_STATE_BILLED
+		}
+	}
 	has := func(status string) bool {
 		for _, i := range live {
 			if i.status == status {

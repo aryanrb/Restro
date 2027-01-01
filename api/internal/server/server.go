@@ -29,6 +29,7 @@ import (
 	"github.com/oneaccord/restro/api/internal/console"
 	"github.com/oneaccord/restro/api/internal/credit"
 	"github.com/oneaccord/restro/api/internal/db/sqlc"
+	"github.com/oneaccord/restro/api/internal/feedback"
 	"github.com/oneaccord/restro/api/internal/googleauth"
 	"github.com/oneaccord/restro/api/internal/guest"
 	"github.com/oneaccord/restro/api/internal/inventory"
@@ -171,6 +172,12 @@ func New(d Deps) *echo.Echo {
 	// Loyalty stamp card. GetCardStatus is public: it reads no session.
 	loyaltyPath, loyaltyHH := restaurantv1connect.NewLoyaltyServiceHandler(loyalty.NewHandler(loyalty.NewService(d.Pool, d.Hub, authSvc, d.Log)), ic)
 	mount(e, loyaltyPath, loyaltyHH)
+
+	// Customer ratings. OpenRatingLink / SubmitRating are public (keyed by the
+	// bill's feedback token; the session interceptor never rejects); the reads
+	// check OWNER/MANAGER in the service.
+	feedbackPath, feedbackHH := restaurantv1connect.NewFeedbackServiceHandler(feedback.NewHandler(feedback.NewService(d.Pool, d.Log)), ic)
+	mount(e, feedbackPath, feedbackHH)
 
 	// Guest table ordering. The desk (staff) service uses the normal chain; the
 	// PUBLIC guest service gets a chain WITHOUT the session interceptor, so even a

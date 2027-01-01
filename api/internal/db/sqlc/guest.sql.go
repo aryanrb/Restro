@@ -509,7 +509,7 @@ func (q *Queries) MarkOrderItemsGuest(ctx context.Context, clientIds []uuid.UUID
 }
 
 const openOrdersOfTable = `-- name: OpenOrdersOfTable :many
-SELECT id, client_id, type, table_id, waiter_user_id, status, guest_count, version, created_at, updated_at, label, reservation_id, bill_requested_at, restaurant_id FROM orders WHERE table_id = $1 AND status = 'OPEN' ORDER BY created_at, id
+SELECT id, client_id, type, table_id, waiter_user_id, status, guest_count, version, created_at, updated_at, label, reservation_id, bill_requested_at, restaurant_id, closed_at FROM orders WHERE table_id = $1 AND status = 'OPEN' ORDER BY created_at, id
 `
 
 // The table's OPEN orders, oldest first.
@@ -537,6 +537,7 @@ func (q *Queries) OpenOrdersOfTable(ctx context.Context, tableID pgtype.UUID) ([
 			&i.ReservationID,
 			&i.BillRequestedAt,
 			&i.RestaurantID,
+			&i.ClosedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -550,7 +551,7 @@ func (q *Queries) OpenOrdersOfTable(ctx context.Context, tableID pgtype.UUID) ([
 
 const setSettingsGuestOrdering = `-- name: SetSettingsGuestOrdering :one
 UPDATE settings SET guest_ordering = $1, version = version + 1, updated_at = now()
-WHERE restaurant_id = app_restaurant_id() RETURNING id, version, name_en, name_ne, address, phone, pan_number, vat_registered, prices_include_vat, vat_rate_bp, service_charge_enabled, service_charge_rate_bp, billing_mode, receipt_width, round_total_to_rupee, default_language, kds_yellow_minutes, kds_red_minutes, logo_url, updated_at, qr_fonepay_url, qr_other_url, guest_ordering, hold_and_fire, restaurant_id
+WHERE restaurant_id = app_restaurant_id() RETURNING id, version, name_en, name_ne, address, phone, pan_number, vat_registered, prices_include_vat, vat_rate_bp, service_charge_enabled, service_charge_rate_bp, billing_mode, receipt_width, round_total_to_rupee, default_language, kds_yellow_minutes, kds_red_minutes, logo_url, updated_at, qr_fonepay_url, qr_other_url, guest_ordering, hold_and_fire, restaurant_id, wait_no_order_min, wait_no_food_min, wait_no_food_factor, wait_no_bill_min
 `
 
 func (q *Queries) SetSettingsGuestOrdering(ctx context.Context, guestOrdering bool) (Setting, error) {
@@ -582,6 +583,10 @@ func (q *Queries) SetSettingsGuestOrdering(ctx context.Context, guestOrdering bo
 		&i.GuestOrdering,
 		&i.HoldAndFire,
 		&i.RestaurantID,
+		&i.WaitNoOrderMin,
+		&i.WaitNoFoodMin,
+		&i.WaitNoFoodFactor,
+		&i.WaitNoBillMin,
 	)
 	return i, err
 }

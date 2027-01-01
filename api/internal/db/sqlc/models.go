@@ -283,6 +283,7 @@ type Invoice struct {
 	RewardPaisa              int64              `json:"reward_paisa"`
 	LoyaltySnapshot          []byte             `json:"loyalty_snapshot"`
 	RestaurantID             uuid.UUID          `json:"restaurant_id"`
+	FeedbackToken            pgtype.Text        `json:"feedback_token"`
 }
 
 type InvoiceCounter struct {
@@ -449,6 +450,7 @@ type Order struct {
 	ReservationID   pgtype.UUID        `json:"reservation_id"`
 	BillRequestedAt pgtype.Timestamptz `json:"bill_requested_at"`
 	RestaurantID    uuid.UUID          `json:"restaurant_id"`
+	ClosedAt        pgtype.Timestamptz `json:"closed_at"`
 }
 
 type OrderItem struct {
@@ -477,6 +479,8 @@ type OrderItem struct {
 	ModifierIds          []uuid.UUID        `json:"modifier_ids"`
 	Source               string             `json:"source"`
 	RestaurantID         uuid.UUID          `json:"restaurant_id"`
+	ReadyAt              pgtype.Timestamptz `json:"ready_at"`
+	ServedAt             pgtype.Timestamptz `json:"served_at"`
 }
 
 type OrderItemModifier struct {
@@ -622,6 +626,19 @@ type PushSubscription struct {
 	DeviceLabel  string    `json:"device_label"`
 	CreatedAt    time.Time `json:"created_at"`
 	RestaurantID uuid.UUID `json:"restaurant_id"`
+}
+
+type Rating struct {
+	ID           uuid.UUID `json:"id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	InvoiceID    uuid.UUID `json:"invoice_id"`
+	Food         int16     `json:"food"`
+	Service      int16     `json:"service"`
+	Speed        int16     `json:"speed"`
+	Comment      string    `json:"comment"`
+	Phone        string    `json:"phone"`
+	Language     string    `json:"language"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 type Repayment struct {
@@ -771,6 +788,10 @@ type Setting struct {
 	GuestOrdering        bool      `json:"guest_ordering"`
 	HoldAndFire          bool      `json:"hold_and_fire"`
 	RestaurantID         uuid.UUID `json:"restaurant_id"`
+	WaitNoOrderMin       int32     `json:"wait_no_order_min"`
+	WaitNoFoodMin        int32     `json:"wait_no_food_min"`
+	WaitNoFoodFactor     float64   `json:"wait_no_food_factor"`
+	WaitNoBillMin        int32     `json:"wait_no_bill_min"`
 }
 
 type Shift struct {

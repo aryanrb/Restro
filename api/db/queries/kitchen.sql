@@ -17,10 +17,12 @@ SELECT * FROM order_item_modifiers WHERE order_item_id = ANY(@item_ids::uuid[]);
 SELECT * FROM order_items WHERE id = ANY(@ids::uuid[]);
 
 -- name: KdsSetItemsStatus :exec
-UPDATE order_items SET status = @status
+UPDATE order_items
+SET status = @status,
+    ready_at = CASE WHEN @status::text = 'READY' THEN COALESCE(ready_at, now()) ELSE ready_at END
 WHERE id = ANY(@ids::uuid[]) AND status = ANY(@from_status::text[]);
 
 -- name: BumpStationTicket :many
-UPDATE order_items SET status = 'READY'
+UPDATE order_items SET status = 'READY', ready_at = COALESCE(ready_at, now())
 WHERE order_id = @order_id AND station_id = @station_id AND status IN ('SENT', 'PREPARING')
 RETURNING id;

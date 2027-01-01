@@ -181,7 +181,7 @@ func (q *Queries) LiveExceptions(ctx context.Context, since time.Time) ([]LiveEx
 
 const liveItemsOfOrders = `-- name: LiveItemsOfOrders :many
 SELECT i.id, i.order_id, i.name_en, i.name_ne, i.variant_name_en, i.variant_name_ne, i.has_variant,
-       i.quantity, i.unit_price_paisa, i.station_id, i.status, i.sent_at, i.note, i.void_reason,
+       i.quantity, i.unit_price_paisa, i.station_id, i.status, i.sent_at, i.ready_at, i.served_at, i.note, i.void_reason,
        COALESCE(vu.name, '')::text AS voided_by_name,
        COALESCE(au.name, '')::text AS void_approved_by_name,
        (inv.id IS NOT NULL)::boolean AS billed,
@@ -209,6 +209,8 @@ type LiveItemsOfOrdersRow struct {
 	StationID          uuid.UUID          `json:"station_id"`
 	Status             string             `json:"status"`
 	SentAt             pgtype.Timestamptz `json:"sent_at"`
+	ReadyAt            pgtype.Timestamptz `json:"ready_at"`
+	ServedAt           pgtype.Timestamptz `json:"served_at"`
 	Note               string             `json:"note"`
 	VoidReason         string             `json:"void_reason"`
 	VoidedByName       string             `json:"voided_by_name"`
@@ -242,6 +244,8 @@ func (q *Queries) LiveItemsOfOrders(ctx context.Context, orderIds []uuid.UUID) (
 			&i.StationID,
 			&i.Status,
 			&i.SentAt,
+			&i.ReadyAt,
+			&i.ServedAt,
 			&i.Note,
 			&i.VoidReason,
 			&i.VoidedByName,
@@ -261,9 +265,31 @@ func (q *Queries) LiveItemsOfOrders(ctx context.Context, orderIds []uuid.UUID) (
 	return items, nil
 }
 
+const liveLatestBillOfOrder = `-- name: LiveLatestBillOfOrder :one
+SELECT inv.ad_datetime,
+       EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id = inv.id AND p.status = 'CONFIRMED')::boolean AS paid
+FROM invoices inv
+WHERE inv.order_id = $1 AND inv.status = 'ISSUED'
+ORDER BY inv.ad_datetime DESC, inv.id DESC
+LIMIT 1
+`
+
+type LiveLatestBillOfOrderRow struct {
+	AdDatetime time.Time `json:"ad_datetime"`
+	Paid       bool      `json:"paid"`
+}
+
+// Table timing: the order's latest ISSUED bill, and whether it has a confirmed payment.
+func (q *Queries) LiveLatestBillOfOrder(ctx context.Context, orderID pgtype.UUID) (LiveLatestBillOfOrderRow, error) {
+	row := q.db.QueryRow(ctx, liveLatestBillOfOrder, orderID)
+	var i LiveLatestBillOfOrderRow
+	err := row.Scan(&i.AdDatetime, &i.Paid)
+	return i, err
+}
+
 const liveOpenOrders = `-- name: LiveOpenOrders :many
 
-SELECT o.id, o.type, o.table_id, o.guest_count, o.created_at, o.label, o.status, o.bill_requested_at,
+SELECT o.id, o.type, o.table_id, o.guest_count, o.created_at, o.label, o.status, o.bill_requested_at, o.closed_at,
        COALESCE(t.name, '')::text AS table_name,
        COALESCE(u.name, '')::text AS waiter_name
 FROM orders o
@@ -282,6 +308,7 @@ type LiveOpenOrdersRow struct {
 	Label           string             `json:"label"`
 	Status          string             `json:"status"`
 	BillRequestedAt pgtype.Timestamptz `json:"bill_requested_at"`
+	ClosedAt        pgtype.Timestamptz `json:"closed_at"`
 	TableName       string             `json:"table_name"`
 	WaiterName      string             `json:"waiter_name"`
 }
@@ -305,6 +332,7 @@ func (q *Queries) LiveOpenOrders(ctx context.Context) ([]LiveOpenOrdersRow, erro
 			&i.Label,
 			&i.Status,
 			&i.BillRequestedAt,
+			&i.ClosedAt,
 			&i.TableName,
 			&i.WaiterName,
 		); err != nil {
@@ -319,7 +347,7 @@ func (q *Queries) LiveOpenOrders(ctx context.Context) ([]LiveOpenOrdersRow, erro
 }
 
 const liveOrderByID = `-- name: LiveOrderByID :one
-SELECT o.id, o.type, o.table_id, o.guest_count, o.created_at, o.label, o.status, o.bill_requested_at,
+SELECT o.id, o.type, o.table_id, o.guest_count, o.created_at, o.label, o.status, o.bill_requested_at, o.closed_at,
        COALESCE(t.name, '')::text AS table_name,
        COALESCE(u.name, '')::text AS waiter_name
 FROM orders o
@@ -337,6 +365,7 @@ type LiveOrderByIDRow struct {
 	Label           string             `json:"label"`
 	Status          string             `json:"status"`
 	BillRequestedAt pgtype.Timestamptz `json:"bill_requested_at"`
+	ClosedAt        pgtype.Timestamptz `json:"closed_at"`
 	TableName       string             `json:"table_name"`
 	WaiterName      string             `json:"waiter_name"`
 }
@@ -353,6 +382,7 @@ func (q *Queries) LiveOrderByID(ctx context.Context, id uuid.UUID) (LiveOrderByI
 		&i.Label,
 		&i.Status,
 		&i.BillRequestedAt,
+		&i.ClosedAt,
 		&i.TableName,
 		&i.WaiterName,
 	)

@@ -92,6 +92,9 @@ message OrderItem {
                                 // (cleared again when that invoice is cancelled)
   bool billed = 18;             // invoice_id != ""
   string source = 19;           // "GUEST" when accepted from a guest order (guest.proto); "" otherwise
+  // Table timing: first time the line reached READY / SERVED (kept if it moves on); 0 = not yet.
+  int64 ready_at_unix = 20;
+  int64 served_at_unix = 21;
 }
 
 message Order {
@@ -112,6 +115,7 @@ message Order {
   // When a guest tapped Ask for bill (guest.proto); 0 = none. Cleared when staff mark
   // the alert Done or a bill is issued on the order.
   int64 bill_requested_at_unix = 14;
+  int64 closed_at_unix = 15;     // table timing: when the order closed; 0 = not closed
 }
 
 // ---- queries ----

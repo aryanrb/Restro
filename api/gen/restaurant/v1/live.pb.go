@@ -1205,7 +1205,9 @@ type LiveOrderLine struct {
 	VoidReason         string                 `protobuf:"bytes,10,opt,name=void_reason,json=voidReason,proto3" json:"void_reason,omitempty"`
 	VoidedByName       string                 `protobuf:"bytes,11,opt,name=voided_by_name,json=voidedByName,proto3" json:"voided_by_name,omitempty"`
 	VoidApprovedByName string                 `protobuf:"bytes,12,opt,name=void_approved_by_name,json=voidApprovedByName,proto3" json:"void_approved_by_name,omitempty"`
-	BillNumber         string                 `protobuf:"bytes,13,opt,name=bill_number,json=billNumber,proto3" json:"bill_number,omitempty"` // display number of its issued bill; "" when unbilled
+	BillNumber         string                 `protobuf:"bytes,13,opt,name=bill_number,json=billNumber,proto3" json:"bill_number,omitempty"`       // display number of its issued bill; "" when unbilled
+	ReadyAtUnix        int64                  `protobuf:"varint,14,opt,name=ready_at_unix,json=readyAtUnix,proto3" json:"ready_at_unix,omitempty"` // table timing; 0 = not yet
+	ServedAtUnix       int64                  `protobuf:"varint,15,opt,name=served_at_unix,json=servedAtUnix,proto3" json:"served_at_unix,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -1331,10 +1333,29 @@ func (x *LiveOrderLine) GetBillNumber() string {
 	return ""
 }
 
+func (x *LiveOrderLine) GetReadyAtUnix() int64 {
+	if x != nil {
+		return x.ReadyAtUnix
+	}
+	return 0
+}
+
+func (x *LiveOrderLine) GetServedAtUnix() int64 {
+	if x != nil {
+		return x.ServedAtUnix
+	}
+	return 0
+}
+
 type LiveOrderCard struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Order         *LiveOrder             `protobuf:"bytes,1,opt,name=order,proto3" json:"order,omitempty"`
-	Lines         []*LiveOrderLine       `protobuf:"bytes,2,rep,name=lines,proto3" json:"lines,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Order *LiveOrder             `protobuf:"bytes,1,opt,name=order,proto3" json:"order,omitempty"`
+	Lines []*LiveOrderLine       `protobuf:"bytes,2,rep,name=lines,proto3" json:"lines,omitempty"`
+	// Table timing (visit timeline): the order's close, and its latest ISSUED bill
+	// (paid = that bill has a payment; payments are taken at issue). 0 = none.
+	ClosedAtUnix  int64 `protobuf:"varint,3,opt,name=closed_at_unix,json=closedAtUnix,proto3" json:"closed_at_unix,omitempty"`
+	BilledAtUnix  int64 `protobuf:"varint,4,opt,name=billed_at_unix,json=billedAtUnix,proto3" json:"billed_at_unix,omitempty"`
+	PaidAtUnix    int64 `protobuf:"varint,5,opt,name=paid_at_unix,json=paidAtUnix,proto3" json:"paid_at_unix,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1381,6 +1402,27 @@ func (x *LiveOrderCard) GetLines() []*LiveOrderLine {
 		return x.Lines
 	}
 	return nil
+}
+
+func (x *LiveOrderCard) GetClosedAtUnix() int64 {
+	if x != nil {
+		return x.ClosedAtUnix
+	}
+	return 0
+}
+
+func (x *LiveOrderCard) GetBilledAtUnix() int64 {
+	if x != nil {
+		return x.BilledAtUnix
+	}
+	return 0
+}
+
+func (x *LiveOrderCard) GetPaidAtUnix() int64 {
+	if x != nil {
+		return x.PaidAtUnix
+	}
+	return 0
 }
 
 var File_restaurant_v1_live_proto protoreflect.FileDescriptor
@@ -1497,7 +1539,7 @@ const file_restaurant_v1_live_proto_rawDesc = "" +
 	"exceptionsB\x15\n" +
 	"\x13_credit_today_paisa\"9\n" +
 	"\x13GetLiveOrderRequest\x12\"\n" +
-	"\border_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aorderId\"\xa7\x04\n" +
+	"\border_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aorderId\"\xf1\x04\n" +
 	"\rLiveOrderLine\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12,\n" +
 	"\x04name\x18\x02 \x01(\v2\x18.restaurant.v1.LocalTextR\x04name\x12@\n" +
@@ -1515,11 +1557,17 @@ const file_restaurant_v1_live_proto_rawDesc = "" +
 	"\x0evoided_by_name\x18\v \x01(\tR\fvoidedByName\x121\n" +
 	"\x15void_approved_by_name\x18\f \x01(\tR\x12voidApprovedByName\x12\x1f\n" +
 	"\vbill_number\x18\r \x01(\tR\n" +
-	"billNumberB\x0f\n" +
-	"\r_variant_name\"s\n" +
+	"billNumber\x12\"\n" +
+	"\rready_at_unix\x18\x0e \x01(\x03R\vreadyAtUnix\x12$\n" +
+	"\x0eserved_at_unix\x18\x0f \x01(\x03R\fservedAtUnixB\x0f\n" +
+	"\r_variant_name\"\xe1\x01\n" +
 	"\rLiveOrderCard\x12.\n" +
 	"\x05order\x18\x01 \x01(\v2\x18.restaurant.v1.LiveOrderR\x05order\x122\n" +
-	"\x05lines\x18\x02 \x03(\v2\x1c.restaurant.v1.LiveOrderLineR\x05lines*\xe6\x01\n" +
+	"\x05lines\x18\x02 \x03(\v2\x1c.restaurant.v1.LiveOrderLineR\x05lines\x12$\n" +
+	"\x0eclosed_at_unix\x18\x03 \x01(\x03R\fclosedAtUnix\x12$\n" +
+	"\x0ebilled_at_unix\x18\x04 \x01(\x03R\fbilledAtUnix\x12 \n" +
+	"\fpaid_at_unix\x18\x05 \x01(\x03R\n" +
+	"paidAtUnix*\xe6\x01\n" +
 	"\tLiveState\x12\x1a\n" +
 	"\x16LIVE_STATE_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19LIVE_STATE_BILL_REQUESTED\x10\x01\x12\x14\n" +

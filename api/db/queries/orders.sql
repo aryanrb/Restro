@@ -35,8 +35,13 @@ UPDATE orders SET version = version + 1, updated_at = now()
 WHERE id = $1 AND version = $2
 RETURNING version;
 
+-- Any status but CLOSED clears closed_at (a cancelled bill reopens the order).
 -- name: SetOrderStatus :exec
-UPDATE orders SET status = $2, updated_at = now() WHERE id = $1;
+UPDATE orders
+SET status = @status,
+    closed_at = CASE WHEN @status::text = 'CLOSED' THEN COALESCE(closed_at, now()) ELSE NULL END,
+    updated_at = now()
+WHERE id = @id;
 
 -- Locks the order row so the close-rule evaluation that follows sees every
 -- change committed by concurrent order/kitchen/billing transactions.
@@ -59,7 +64,7 @@ LEFT JOIN invoices inv ON inv.id = i.invoice_id
 WHERE o.id = $1;
 
 -- name: CloseOrder :execrows
-UPDATE orders SET status = 'CLOSED', version = version + 1, updated_at = now()
+UPDATE orders SET status = 'CLOSED', closed_at = now(), version = version + 1, updated_at = now()
 WHERE id = $1 AND status IN ('OPEN', 'BILLED');
 
 -- Moves an order to a table (DINE_IN) or off the floor (NULL table -> TAKEAWAY).
@@ -102,11 +107,13 @@ SELECT * FROM order_items WHERE order_id = $1 ORDER BY created_at;
 -- name: GetOrderItem :one
 SELECT * FROM order_items WHERE id = $1;
 
--- Moving a line to SENT stamps sent_at (once).
+-- Moving a line to SENT / READY / SERVED stamps sent_at / ready_at / served_at (once).
 -- name: SetOrderItemStatus :exec
 UPDATE order_items
 SET status = @status,
-    sent_at = CASE WHEN @status::text = 'SENT' THEN COALESCE(sent_at, now()) ELSE sent_at END
+    sent_at = CASE WHEN @status::text = 'SENT' THEN COALESCE(sent_at, now()) ELSE sent_at END,
+    ready_at = CASE WHEN @status::text = 'READY' THEN COALESCE(ready_at, now()) ELSE ready_at END,
+    served_at = CASE WHEN @status::text = 'SERVED' THEN COALESCE(served_at, now()) ELSE served_at END
 WHERE order_id = @order_id AND id = ANY(@ids::uuid[]) AND status = ANY(@from_status::text[]);
 
 -- name: VoidOrderItem :exec
