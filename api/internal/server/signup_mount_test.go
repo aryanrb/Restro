@@ -15,7 +15,7 @@ import (
 
 // The four signup services are mounted under /api: AccountService answers
 // (signup is off in a zero Config → failed_precondition, HTTP 400); the other
-// skeletons answer unimplemented (HTTP 501), not 404.
+// three answer logged-out callers unauthenticated (HTTP 401), not 404 or 501.
 func TestSignupServicesMounted(t *testing.T) {
 	h := server.New(server.Deps{Cfg: &config.Config{Env: "dev"}, Log: zap.NewNop(), Hub: realtime.NewHub()})
 	req := httptest.NewRequest(http.MethodPost, "/api/restaurant.v1.AccountService/Signup", strings.NewReader(
@@ -29,28 +29,16 @@ func TestSignupServicesMounted(t *testing.T) {
 	}
 	for path, body := range map[string]string{
 		"/api/restaurant.v1.SubscriptionService/GetSubscription": `{}`,
+		"/api/restaurant.v1.SetupService/GetChecklist":           `{}`,
 		"/api/restaurant.v1.ConsoleService/ListRestaurants":      `{}`,
 	} {
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
-		if rec.Code != http.StatusNotImplemented || !strings.Contains(rec.Body.String(), "unimplemented") {
-			t.Fatalf("%s: status = %d, want 501 unimplemented (%s)", path, rec.Code, rec.Body.String())
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s: status = %d, want 401 (%s)", path, rec.Code, rec.Body.String())
 		}
-	}
-}
-
-// SetupService is implemented: a logged-out call is mounted and answers
-// unauthenticated (401), not 404 or 501.
-func TestSetupServiceMounted(t *testing.T) {
-	h := server.New(server.Deps{Cfg: &config.Config{Env: "dev"}, Log: zap.NewNop(), Hub: realtime.NewHub()})
-	req := httptest.NewRequest(http.MethodPost, "/api/restaurant.v1.SetupService/GetChecklist", strings.NewReader(`{}`))
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401 (%s)", rec.Code, rec.Body.String())
 	}
 }
 

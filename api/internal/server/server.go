@@ -6,7 +6,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
 
@@ -45,6 +44,7 @@ import (
 	"github.com/oneaccord/restro/api/internal/setup"
 	"github.com/oneaccord/restro/api/internal/shift"
 	"github.com/oneaccord/restro/api/internal/subscription"
+	"github.com/oneaccord/restro/api/internal/tenant"
 )
 
 // Deps are everything the services need. Fields fill in as domains land.
@@ -199,7 +199,7 @@ func New(d Deps) *echo.Echo {
 	mount(e, subscriptionPath, subscriptionHH)
 	setupPath, setupHH := restaurantv1connect.NewSetupServiceHandler(setup.NewHandler(setup.New(d.Pool, q)), ic)
 	mount(e, setupPath, setupHH)
-	consolePath, consoleHH := restaurantv1connect.NewConsoleServiceHandler(console.NewHandler(console.New(d.Pool, q, authSvc, mailer, unwiredSubscriptions{}, unwiredCodes{})), ic)
+	consolePath, consoleHH := restaurantv1connect.NewConsoleServiceHandler(console.NewHandler(console.New(d.Pool, q, authSvc, mailer, consoleSubscriptions{}, consoleCodes{})), ic)
 	mount(e, consolePath, consoleHH)
 	if d.Cfg.Env == "dev" {
 		// Dev only (e2e): the last code the log-only mailer "sent" to an address.
@@ -259,18 +259,17 @@ func requestLogger(log *zap.Logger) echo.MiddlewareFunc {
 	})
 }
 
-// TODO(merge): replace with Task 5's subscription reader (subscription.Load/StateAt)
-// once feat/mt-t5 is merged. Until then ConsoleService.ListRestaurants fails.
-type unwiredSubscriptions struct{}
+// consoleSubscriptions reads a restaurant's subscription for the console by
+// scoping ctx to it and reusing subscription.Load (which uses the current time).
+type consoleSubscriptions struct{}
 
-func (unwiredSubscriptions) For(context.Context, *sqlc.Queries, sqlc.Restaurant, time.Time) (*restaurantv1.Subscription, error) {
-	return nil, errors.New("console: subscription reader not wired (Task 5)")
+func (consoleSubscriptions) For(ctx context.Context, q *sqlc.Queries, r sqlc.Restaurant, _ time.Time) (*restaurantv1.Subscription, error) {
+	return subscription.Load(tenant.WithRestaurant(ctx, r.ID), q)
 }
 
-// TODO(merge): replace with Task 6's account.IssueCode once feat/mt-t6 is merged.
-// Until then ConsoleService.ResetOwnerPassword fails.
-type unwiredCodes struct{}
+// consoleCodes issues owner password-reset codes for the console.
+type consoleCodes struct{}
 
-func (unwiredCodes) IssueCode(context.Context, *sqlc.Queries, string, string) (string, error) {
-	return "", errors.New("console: reset-code issuer not wired (Task 6)")
+func (consoleCodes) IssueCode(ctx context.Context, q *sqlc.Queries, email, purpose string) (string, error) {
+	return account.IssueCode(ctx, q, email, purpose)
 }
