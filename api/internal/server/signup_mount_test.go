@@ -22,7 +22,6 @@ func TestSignupServicesMounted(t *testing.T) {
 			`"mobile":"9800000000","password":"secret123","language":"LANGUAGE_EN"}`,
 		"/api/restaurant.v1.SubscriptionService/GetSubscription": `{}`,
 		"/api/restaurant.v1.SetupService/GetChecklist":           `{}`,
-		"/api/restaurant.v1.ConsoleService/ListRestaurants":      `{}`,
 	} {
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -31,6 +30,14 @@ func TestSignupServicesMounted(t *testing.T) {
 		if rec.Code != http.StatusNotImplemented || !strings.Contains(rec.Body.String(), "unimplemented") {
 			t.Fatalf("%s: status = %d, want 501 unimplemented (%s)", path, rec.Code, rec.Body.String())
 		}
+	}
+	// ConsoleService is implemented (Task 8): mounted, and logged out is unauthenticated.
+	req := httptest.NewRequest(http.MethodPost, "/api/restaurant.v1.ConsoleService/ListRestaurants", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("console: status = %d, want 401 (%s)", rec.Code, rec.Body.String())
 	}
 }
 

@@ -6,7 +6,9 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"time"
 
 	"connectrpc.com/connect"
 	connectvalidate "connectrpc.com/validate"
@@ -192,7 +194,7 @@ func New(d Deps) *echo.Echo {
 	mount(e, subscriptionPath, subscriptionHH)
 	setupPath, setupHH := restaurantv1connect.NewSetupServiceHandler(setup.NewHandler(setup.New(d.Pool, q)), ic)
 	mount(e, setupPath, setupHH)
-	consolePath, consoleHH := restaurantv1connect.NewConsoleServiceHandler(console.NewHandler(console.New(d.Pool, q, authSvc, mailer)), ic)
+	consolePath, consoleHH := restaurantv1connect.NewConsoleServiceHandler(console.NewHandler(console.New(d.Pool, q, authSvc, mailer, unwiredSubscriptions{}, unwiredCodes{})), ic)
 	mount(e, consolePath, consoleHH)
 	if d.Cfg.Env == "dev" {
 		// Dev only (e2e): the last code the log-only mailer "sent" to an address.
@@ -250,4 +252,20 @@ func requestLogger(log *zap.Logger) echo.MiddlewareFunc {
 			return nil
 		},
 	})
+}
+
+// TODO(merge): replace with Task 5's subscription reader (subscription.Load/StateAt)
+// once feat/mt-t5 is merged. Until then ConsoleService.ListRestaurants fails.
+type unwiredSubscriptions struct{}
+
+func (unwiredSubscriptions) For(context.Context, *sqlc.Queries, sqlc.Restaurant, time.Time) (*restaurantv1.Subscription, error) {
+	return nil, errors.New("console: subscription reader not wired (Task 5)")
+}
+
+// TODO(merge): replace with Task 6's account.IssueCode once feat/mt-t6 is merged.
+// Until then ConsoleService.ResetOwnerPassword fails.
+type unwiredCodes struct{}
+
+func (unwiredCodes) IssueCode(context.Context, *sqlc.Queries, string, string) (string, error) {
+	return "", errors.New("console: reset-code issuer not wired (Task 6)")
 }

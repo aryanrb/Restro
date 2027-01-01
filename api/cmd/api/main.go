@@ -17,7 +17,9 @@ import (
 	"github.com/oneaccord/restro/api/internal/alerts"
 	"github.com/oneaccord/restro/api/internal/auth"
 	"github.com/oneaccord/restro/api/internal/config"
+	"github.com/oneaccord/restro/api/internal/console"
 	"github.com/oneaccord/restro/api/internal/db"
+	"github.com/oneaccord/restro/api/internal/db/sqlc"
 	"github.com/oneaccord/restro/api/internal/realtime"
 	"github.com/oneaccord/restro/api/internal/server"
 )
@@ -44,6 +46,7 @@ func main() {
 	log.Info("migrations applied")
 
 	seedOwner(ctx, pool, log)
+	seedOperator(ctx, pool, cfg, log)
 
 	hub := realtime.NewHub()
 	e := server.New(server.Deps{Cfg: cfg, Log: log, Pool: pool, Hub: hub})
@@ -95,5 +98,21 @@ func seedOwner(ctx context.Context, pool *pgxpool.Pool, log *zap.Logger) {
 	}
 	if created {
 		log.Info("seeded initial owner", zap.String("username", username))
+	}
+}
+
+// seedOperator creates the first Restro operator from SEED_OPERATOR_EMAIL /
+// SEED_OPERATOR_PASSWORD when no operator exists. No-op otherwise.
+func seedOperator(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config, log *zap.Logger) {
+	if cfg.SeedOperatorEmail == "" || cfg.SeedOperatorPassword == "" {
+		return
+	}
+	created, err := console.SeedOperator(ctx, sqlc.New(pool), cfg.SeedOperatorEmail, cfg.SeedOperatorPassword)
+	if err != nil {
+		log.Error("seed operator", zap.Error(err))
+		return
+	}
+	if created {
+		log.Info("seeded initial operator", zap.String("email", cfg.SeedOperatorEmail))
 	}
 }
