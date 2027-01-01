@@ -66,7 +66,7 @@ func (s *Service) SaveArea(ctx context.Context, id string, name *restaurantv1.Lo
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "table.updated", ID: saved.ID.String()})
+	s.emit(ctx, realtime.Event{Type: "table.updated", ID: saved.ID.String()})
 	return toArea(saved), nil
 }
 
@@ -98,7 +98,7 @@ func (s *Service) DeleteArea(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	s.emit(realtime.Event{Type: "table.updated", ID: id})
+	s.emit(ctx, realtime.Event{Type: "table.updated", ID: id})
 	return nil
 }
 
@@ -136,7 +136,7 @@ func (s *Service) MoveArea(ctx context.Context, id string, move restaurantv1.Mov
 	if err != nil {
 		return err
 	}
-	s.emit(realtime.Event{Type: "table.updated", ID: id})
+	s.emit(ctx, realtime.Event{Type: "table.updated", ID: id})
 	return nil
 }
 
@@ -186,7 +186,7 @@ func (s *Service) SaveTable(ctx context.Context, id, areaID, name string, seats 
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "table.updated", ID: saved.ID.String()})
+	s.emit(ctx, realtime.Event{Type: "table.updated", ID: saved.ID.String()})
 	return toTable(saved), nil
 }
 
@@ -226,7 +226,7 @@ func (s *Service) MoveTable(ctx context.Context, id string, move restaurantv1.Mo
 	if err != nil {
 		return err
 	}
-	s.emit(realtime.Event{Type: "table.updated", ID: id})
+	s.emit(ctx, realtime.Event{Type: "table.updated", ID: id})
 	return nil
 }
 
@@ -276,7 +276,7 @@ func (s *Service) SaveStation(ctx context.Context, id string, name *restaurantv1
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "station.updated", ID: saved.ID.String()})
+	s.emit(ctx, realtime.Event{Type: "station.updated", ID: saved.ID.String()})
 	return toStation(saved), nil
 }
 
@@ -315,6 +315,6 @@ func (s *Service) DeleteStation(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	s.emit(realtime.Event{Type: "station.updated", ID: id})
+	s.emit(ctx, realtime.Event{Type: "station.updated", ID: id})
 	return nil
 }

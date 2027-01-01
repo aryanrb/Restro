@@ -333,7 +333,7 @@ func (s *Service) SaveReservationSettings(ctx context.Context, req *restaurantv1
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: EventUpdated, ID: "settings"})
+	s.emit(ctx, realtime.Event{Type: EventUpdated, ID: "settings"})
 	return out, nil
 }
 

@@ -102,9 +102,9 @@ func (s *Service) CreateReservation(ctx context.Context, req *restaurantv1.Creat
 		return nil, err
 	}
 	if createdCustomer {
-		s.emit(realtime.Event{Type: eventCustomerUpdated, ID: out.CustomerId})
+		s.emit(ctx, realtime.Event{Type: eventCustomerUpdated, ID: out.CustomerId})
 	}
-	s.emit(realtime.Event{Type: EventUpdated, ID: out.Id})
+	s.emit(ctx, realtime.Event{Type: EventUpdated, ID: out.Id})
 	return out, nil
 }
 
@@ -140,7 +140,7 @@ func (s *Service) change(ctx context.Context, rawID string, fn func(q *sqlc.Quer
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: EventUpdated, ID: out.Id})
+	s.emit(ctx, realtime.Event{Type: EventUpdated, ID: out.Id})
 	return out, nil
 }
 
@@ -401,7 +401,7 @@ func (s *Service) SeatReservation(ctx context.Context, req *restaurantv1.SeatRes
 	if err != nil {
 		return nil, err
 	}
-	s.emit(
+	s.emit(ctx,
 		realtime.Event{Type: "order.updated", ID: out.Id, Version: out.Version},
 		realtime.Event{Type: EventUpdated, ID: id.String()},
 	)

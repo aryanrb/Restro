@@ -596,7 +596,8 @@ type Querier interface {
 	SetReservationCancelled(ctx context.Context, arg SetReservationCancelledParams) error
 	SetReservationNoShow(ctx context.Context, arg SetReservationNoShowParams) error
 	SetReservationSeated(ctx context.Context, arg SetReservationSeatedParams) error
-	// Acts for a restaurant until the end of the current transaction.
+	// Acts for a restaurant (and only it: no longer unscoped) until the end of the
+	// current transaction.
 	SetRestaurantScope(ctx context.Context, restaurantID string) error
 	SetSettingsGuestOrdering(ctx context.Context, guestOrdering bool) (Setting, error)
 	// Images are not part of the settings form, so they do not bump version.

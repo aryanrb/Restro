@@ -27,6 +27,7 @@ import (
 	"github.com/oneaccord/restro/api/internal/connecterr"
 	"github.com/oneaccord/restro/api/internal/db/sqlc"
 	"github.com/oneaccord/restro/api/internal/realtime"
+	"github.com/oneaccord/restro/api/internal/tenant"
 )
 
 // Audit actions (the web maps them to GUEST_ORDER_ACCEPTED, GUEST_ORDER_REJECTED,
@@ -84,12 +85,12 @@ func NewService(pool *pgxpool.Pool, hub *realtime.Hub, log *zap.Logger) *Service
 	return &Service{pool: pool, q: sqlc.New(pool), hub: hub, log: log, now: time.Now, limiter: newLimiter()}
 }
 
-func (s *Service) emit(evs ...realtime.Event) {
+func (s *Service) emit(ctx context.Context, evs ...realtime.Event) {
 	if s.hub == nil {
 		return
 	}
 	for _, ev := range evs {
-		s.hub.Broadcast(ev)
+		s.hub.Broadcast(ctx, ev)
 	}
 }
 
@@ -141,6 +142,17 @@ func requireDesk(ctx context.Context) (*auth.Actor, error) {
 }
 
 // --- the guest's table ---
+
+// enter resolves a guest code across restaurants (codes are global, so the lookup
+// is unscoped) and returns ctx acting for that table's restaurant: everything the
+// guest call does afterwards is confined to it.
+func (s *Service) enter(ctx context.Context, code string) (context.Context, sqlc.DiningTable, error) {
+	t, err := tableByCode(tenant.Unscoped(ctx), s.q, code)
+	if err != nil {
+		return ctx, t, err
+	}
+	return tenant.WithRestaurant(ctx, t.RestaurantID), t, nil
+}
 
 // tableByCode resolves a guest code to its active table, else TABLE_CODE_INVALID.
 func tableByCode(ctx context.Context, q *sqlc.Queries, code string) (sqlc.DiningTable, error) {
@@ -337,10 +349,12 @@ func (l *limiter) allow(now time.Time, keys map[string]int) bool {
 }
 
 // limit checks the per-table and (when known) per-client-address limits.
-func (s *Service) limit(what string, tableID uuid.UUID, client string, perTable, perClient int) error {
-	keys := map[string]int{what + ":t:" + tableID.String(): perTable}
+// The per-client key is per restaurant, so one restaurant's busy guests (or a
+// shared NAT) never use up another restaurant's allowance.
+func (s *Service) limit(what string, t sqlc.DiningTable, client string, perTable, perClient int) error {
+	keys := map[string]int{what + ":t:" + t.ID.String(): perTable}
 	if client != "" {
-		keys[what+":c:"+client] = perClient
+		keys[what+":c:"+t.RestaurantID.String()+":"+client] = perClient
 	}
 	if !s.limiter.allow(s.now(), keys) {
 		return rateLimited()

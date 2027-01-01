@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -49,7 +51,7 @@ func newFixture(t *testing.T) *fixture {
 	if url == "" {
 		t.Skip("set TEST_DATABASE_URL to run purchases integration tests")
 	}
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pool, err := db.New(ctx, url)
 	if err != nil {
 		t.Fatalf("db.New: %v", err)
@@ -58,7 +60,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := db.RunMigrations(ctx, pool); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `TRUNCATE users, sessions, devices, audit_log, processed_commands, shifts,
+	if _, err := dbtest.Admin().Exec(ctx, `TRUNCATE users, sessions, devices, audit_log, processed_commands, shifts,
 		inventory_items, stock_movements, suppliers, purchases, purchase_lines, purchase_returns,
 		purchase_return_lines, supplier_payments, item_purchase_settings RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
@@ -100,7 +102,7 @@ func (f *fixture) must(err error) {
 
 func (f *fixture) user(name, role, pin string) (context.Context, uuid.UUID) {
 	f.t.Helper()
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pw, ph := hashed(f.t, "secret123"), hashed(f.t, pin)
 	username := "u-" + uuid.NewString()[:8]
 	u, err := f.q.CreateUser(ctx, sqlc.CreateUserParams{RestaurantID: dbx.FirstRestaurantID(ctx, f.q),
@@ -212,7 +214,7 @@ func reasonOf(t *testing.T, err error) restaurantv1.ErrorReason {
 func (f *fixture) lastAudit() (action string, approver uuid.UUID) {
 	f.t.Helper()
 	var ap *uuid.UUID
-	f.must(f.pool.QueryRow(context.Background(), `SELECT action, approver_user_id FROM audit_log ORDER BY id DESC LIMIT 1`).Scan(&action, &ap))
+	f.must(f.pool.QueryRow(dbtest.Ctx(), `SELECT action, approver_user_id FROM audit_log ORDER BY id DESC LIMIT 1`).Scan(&action, &ap))
 	if ap != nil {
 		approver = *ap
 	}
@@ -333,7 +335,7 @@ func TestPaymentsSettleOldestBillFirst(t *testing.T) {
 func TestTillPaymentIsAPaidOutInThePayersShift(t *testing.T) {
 	f := newFixture(t)
 	t.Cleanup(alerts.Install(nil))
-	_, err := f.pool.Exec(context.Background(), `TRUNCATE alerts CASCADE`)
+	_, err := dbtest.Admin().Exec(dbtest.Ctx(), `TRUNCATE alerts CASCADE`)
 	f.must(err)
 	_, err = f.record(f.owner, &restaurantv1.RecordPurchaseRequest{SupplierId: f.market, Lines: []*restaurantv1.PurchaseLineInput{nonStock("Vegetables", 2_000_000)}})
 	f.must(err)
@@ -365,7 +367,7 @@ func TestTillPaymentIsAPaidOutInThePayersShift(t *testing.T) {
 	}
 	// LARGE_PAID_OUT: the Rs 6,000 payment (single) and Rs 9,000 in the shift is under the Rs 10,000 shift total.
 	var single, inShift int
-	f.must(f.pool.QueryRow(context.Background(), `SELECT count(*) FILTER (WHERE text_params->>'variant' = 'single'),
+	f.must(f.pool.QueryRow(dbtest.Ctx(), `SELECT count(*) FILTER (WHERE text_params->>'variant' = 'single'),
 		count(*) FILTER (WHERE text_params->>'variant' = 'shift') FROM alerts WHERE rule = 'LARGE_PAID_OUT'`).Scan(&single, &inShift))
 	if single != 1 || inShift != 0 {
 		t.Fatalf("LARGE_PAID_OUT alerts: single %d shift %d", single, inShift)

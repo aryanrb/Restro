@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"connectrpc.com/connect"
 
 	restaurantv1 "github.com/oneaccord/restro/api/gen/restaurant/v1"
@@ -88,7 +90,7 @@ func TestWebPushGoesToRecipientsAfterTheRequest(t *testing.T) {
 		t.Fatalf("payload = %+v", p)
 	}
 	var n int
-	f.must(f.pool.QueryRow(context.Background(), `SELECT count(*) FROM push_subscriptions WHERE endpoint = 'https://push.test/bikash-old'`).Scan(&n))
+	f.must(f.pool.QueryRow(dbtest.Ctx(), `SELECT count(*) FROM push_subscriptions WHERE endpoint = 'https://push.test/bikash-old'`).Scan(&n))
 	if n != 0 {
 		t.Fatal("410 subscription kept")
 	}
@@ -96,13 +98,13 @@ func TestWebPushGoesToRecipientsAfterTheRequest(t *testing.T) {
 	// Unsubscribing removes only the caller's own row.
 	_, err = f.al.DeletePushSubscription(f.sita, &restaurantv1.DeletePushSubscriptionRequest{Endpoint: "https://push.test/ram"})
 	f.must(err)
-	f.must(f.pool.QueryRow(context.Background(), `SELECT count(*) FROM push_subscriptions WHERE endpoint = 'https://push.test/ram'`).Scan(&n))
+	f.must(f.pool.QueryRow(dbtest.Ctx(), `SELECT count(*) FROM push_subscriptions WHERE endpoint = 'https://push.test/ram'`).Scan(&n))
 	if n != 1 {
 		t.Fatal("someone else's subscription removed")
 	}
 	_, err = f.al.DeletePushSubscription(f.owner, &restaurantv1.DeletePushSubscriptionRequest{Endpoint: "https://push.test/ram"})
 	f.must(err)
-	f.must(f.pool.QueryRow(context.Background(), `SELECT count(*) FROM push_subscriptions WHERE endpoint = 'https://push.test/ram'`).Scan(&n))
+	f.must(f.pool.QueryRow(dbtest.Ctx(), `SELECT count(*) FROM push_subscriptions WHERE endpoint = 'https://push.test/ram'`).Scan(&n))
 	if n != 0 {
 		t.Fatal("owner's subscription kept")
 	}

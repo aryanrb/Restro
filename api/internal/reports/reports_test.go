@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -36,7 +38,7 @@ func newFixture(t *testing.T) *fixture {
 	if url == "" {
 		t.Skip("set TEST_DATABASE_URL to run reports integration tests")
 	}
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pool, err := db.New(ctx, url)
 	if err != nil {
 		t.Fatalf("db.New: %v", err)
@@ -45,7 +47,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := db.RunMigrations(ctx, pool); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `TRUNCATE shift_adjustments, payments, cbms_outbox, invoice_lines, order_item_modifiers, order_items,
+	if _, err := dbtest.Admin().Exec(ctx, `TRUNCATE shift_adjustments, payments, cbms_outbox, invoice_lines, order_item_modifiers, order_items,
 		invoices, invoice_counters, orders, shifts, processed_commands, audit_log, sessions, devices, users RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
@@ -59,7 +61,7 @@ func newFixture(t *testing.T) *fixture {
 
 func (f *fixture) as(role, name string) context.Context {
 	f.t.Helper()
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	hash, err := auth.HashSecret("secret123")
 	if err != nil {
 		f.t.Fatal(err)
@@ -91,7 +93,7 @@ func (f *fixture) id(ctx context.Context) uuid.UUID { return auth.ActorFrom(ctx)
 
 func (f *fixture) exec(sql string, args ...any) {
 	f.t.Helper()
-	if _, err := f.pool.Exec(context.Background(), sql, args...); err != nil {
+	if _, err := f.pool.Exec(dbtest.Ctx(), sql, args...); err != nil {
 		f.t.Fatalf("exec %q: %v", sql, err)
 	}
 }
@@ -112,7 +114,7 @@ func (f *fixture) invoice(i inv) uuid.UUID {
 		i.bsDate = "2083.08.10"
 	}
 	var id uuid.UUID
-	if err := f.pool.QueryRow(context.Background(), `INSERT INTO invoices (fiscal_year, number, mode, bs_date, bs_year, bs_month, bs_day, ad_datetime,
+	if err := f.pool.QueryRow(dbtest.Ctx(), `INSERT INTO invoices (fiscal_year, number, mode, bs_date, bs_year, bs_month, bs_day, ad_datetime,
 		subtotal_paisa, discount_paisa, service_charge_paisa, taxable_paisa, vat_paisa, total_paisa, created_by_user_id)
 		VALUES ('2083.084', $1, $2, $3, 2083, 8, 10, $4, $5, $6, $7, $8, 0, $8, $9) RETURNING id`,
 		i.number, i.mode, i.bsDate, i.at, i.subtotal, i.discount, i.service, i.total, i.by).Scan(&id); err != nil {
@@ -137,7 +139,7 @@ func (f *fixture) cancel(invID, by, approver uuid.UUID, at time.Time) {
 // already includes modifiers; the modifier row is display-only) and its audit row.
 func (f *fixture) voidedItem(name string, price, modifier int64, qty int32, actor uuid.UUID) uuid.UUID {
 	f.t.Helper()
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	var orderID, itemID uuid.UUID
 	if err := f.pool.QueryRow(ctx, `INSERT INTO orders (client_id, type, waiter_user_id) VALUES ($1, 'TAKEAWAY', $2) RETURNING id`, uuid.New(), actor).Scan(&orderID); err != nil {
 		f.t.Fatal(err)

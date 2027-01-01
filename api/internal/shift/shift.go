@@ -35,9 +35,9 @@ func NewService(pool *pgxpool.Pool, hub *realtime.Hub, log *zap.Logger) *Service
 	return &Service{pool: pool, q: sqlc.New(pool), hub: hub, log: log}
 }
 
-func (s *Service) emit(ev realtime.Event) {
+func (s *Service) emit(ctx context.Context, ev realtime.Event) {
 	if s.hub != nil {
-		s.hub.Broadcast(ev)
+		s.hub.Broadcast(ctx, ev)
 	}
 }
 
@@ -63,7 +63,7 @@ func (s *Service) OpenShift(ctx context.Context, floatPaisa int64, note string) 
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "shift.updated", ID: sh.ID.String()})
+	s.emit(ctx, realtime.Event{Type: "shift.updated", ID: sh.ID.String()})
 	return toShift(sh), nil
 }
 
@@ -137,7 +137,7 @@ func (s *Service) CloseShift(ctx context.Context, shiftID string, countedCash in
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "shift.updated", ID: id.String()})
+	s.emit(ctx, realtime.Event{Type: "shift.updated", ID: id.String()})
 	return s.buildReport(ctx, closed, nil)
 }
 

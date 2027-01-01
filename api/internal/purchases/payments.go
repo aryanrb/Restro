@@ -200,9 +200,9 @@ func (s *Service) PaySupplier(ctx context.Context, req *restaurantv1.PaySupplier
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: EventSupplierUpdated, ID: out.SupplierId})
+	s.emit(ctx, realtime.Event{Type: EventSupplierUpdated, ID: out.SupplierId})
 	if out.ShiftId != "" {
-		s.emit(realtime.Event{Type: "shift.updated", ID: out.ShiftId})
+		s.emit(ctx, realtime.Event{Type: "shift.updated", ID: out.ShiftId})
 	}
 	return out, nil
 }
@@ -266,10 +266,10 @@ func (s *Service) VoidSupplierPayment(ctx context.Context, req *restaurantv1.Voi
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: EventSupplierUpdated, ID: out.SupplierId})
+	s.emit(ctx, realtime.Event{Type: EventSupplierUpdated, ID: out.SupplierId})
 	for _, sh := range []string{out.ShiftId, out.VoidShiftId} {
 		if sh != "" {
-			s.emit(realtime.Event{Type: "shift.updated", ID: sh})
+			s.emit(ctx, realtime.Event{Type: "shift.updated", ID: sh})
 		}
 	}
 	return out, nil

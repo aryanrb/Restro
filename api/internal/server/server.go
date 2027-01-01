@@ -178,6 +178,7 @@ func New(d Deps) *echo.Echo {
 // wsAuth admits a WebSocket upgrade only with a valid session: the web's session
 // cookie or a mobile bearer token, resolved exactly as for a Connect request (it
 // runs the same auth interceptor). Anything else gets 401 before the upgrade.
+// The socket then receives only its session's restaurant's events.
 func wsAuth(authSvc *auth.Service, next http.Handler) http.Handler {
 	ic := authSvc.Interceptor()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -185,16 +186,19 @@ func wsAuth(authSvc *auth.Service, next http.Handler) http.Handler {
 		for k, v := range r.Header {
 			req.Header()[k] = v
 		}
-		var loggedIn bool
+		var scoped context.Context
 		_, _ = ic(func(ctx context.Context, _ connect.AnyRequest) (connect.AnyResponse, error) {
-			loggedIn = auth.ActorFrom(ctx).LoggedIn()
+			if auth.ActorFrom(ctx).LoggedIn() {
+				scoped = ctx
+			}
 			return nil, nil
 		})(r.Context(), req)
-		if !loggedIn {
+		if scoped == nil {
 			http.Error(w, "unauthenticated", http.StatusUnauthorized)
 			return
 		}
-		next.ServeHTTP(w, r)
+		// The hub registers the socket under the session's restaurant (in ctx).
+		next.ServeHTTP(w, r.WithContext(scoped))
 	})
 }
 

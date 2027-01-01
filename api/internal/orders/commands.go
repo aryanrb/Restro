@@ -134,7 +134,7 @@ func (s *Service) CreateOrder(ctx context.Context, req *restaurantv1.CreateOrder
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "order.updated", ID: out.Order.Id, Version: out.Order.Version})
+	s.emit(ctx, realtime.Event{Type: "order.updated", ID: out.Order.Id, Version: out.Order.Version})
 	return out, nil
 }
 
@@ -195,9 +195,9 @@ func (s *Service) AddItems(ctx context.Context, req *restaurantv1.AddItemsReques
 		return nil, err
 	}
 	if sent {
-		s.emit(realtime.Event{Type: "ticket.created", ID: out.Order.Id})
+		s.emit(ctx, realtime.Event{Type: "ticket.created", ID: out.Order.Id})
 	}
-	s.emit(realtime.Event{Type: "order.updated", ID: out.Order.Id, Version: out.Order.Version})
+	s.emit(ctx, realtime.Event{Type: "order.updated", ID: out.Order.Id, Version: out.Order.Version})
 	return out, nil
 }
 
@@ -271,8 +271,8 @@ func (s *Service) SendItems(ctx context.Context, req *restaurantv1.SendItemsRequ
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "ticket.created", ID: out.Order.Id})
-	s.emit(realtime.Event{Type: "order.updated", ID: out.Order.Id, Version: out.Order.Version})
+	s.emit(ctx, realtime.Event{Type: "ticket.created", ID: out.Order.Id})
+	s.emit(ctx, realtime.Event{Type: "order.updated", ID: out.Order.Id, Version: out.Order.Version})
 	return out, nil
 }
 
@@ -393,9 +393,9 @@ func (s *Service) VoidItem(ctx context.Context, req *restaurantv1.VoidItemReques
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "order.updated", ID: out.Order.Id, Version: out.Order.Version})
+	s.emit(ctx, realtime.Event{Type: "order.updated", ID: out.Order.Id, Version: out.Order.Version})
 	if closed && freedTable != "" {
-		s.emit(realtime.Event{Type: "table.updated", ID: freedTable})
+		s.emit(ctx, realtime.Event{Type: "table.updated", ID: freedTable})
 	}
 	return out, nil
 }
@@ -464,9 +464,9 @@ func (s *Service) MarkServed(ctx context.Context, req *restaurantv1.MarkServedRe
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "order.updated", ID: out.Order.Id, Version: out.Order.Version})
+	s.emit(ctx, realtime.Event{Type: "order.updated", ID: out.Order.Id, Version: out.Order.Version})
 	if closed && freedTable != "" {
-		s.emit(realtime.Event{Type: "table.updated", ID: freedTable})
+		s.emit(ctx, realtime.Event{Type: "table.updated", ID: freedTable})
 	}
 	return out, nil
 }
@@ -533,12 +533,12 @@ func (s *Service) TransferTable(ctx context.Context, req *restaurantv1.TransferT
 		return nil, err
 	}
 	if oldTable != "" {
-		s.emit(realtime.Event{Type: "table.updated", ID: oldTable})
+		s.emit(ctx, realtime.Event{Type: "table.updated", ID: oldTable})
 	}
 	if newTable.Valid {
-		s.emit(realtime.Event{Type: "table.updated", ID: pgUUIDStr(newTable)})
+		s.emit(ctx, realtime.Event{Type: "table.updated", ID: pgUUIDStr(newTable)})
 	}
-	s.emit(realtime.Event{Type: "order.updated", ID: out.Order.Id, Version: out.Order.Version})
+	s.emit(ctx, realtime.Event{Type: "order.updated", ID: out.Order.Id, Version: out.Order.Version})
 	return out, nil
 }
 
@@ -630,11 +630,11 @@ func (s *Service) MergeTables(ctx context.Context, req *restaurantv1.MergeTables
 		return nil, err
 	}
 	if srcID != "" { // empty on an idempotent replay
-		s.emit(realtime.Event{Type: "order.updated", ID: srcID, Version: srcVersion})
+		s.emit(ctx, realtime.Event{Type: "order.updated", ID: srcID, Version: srcVersion})
 	}
-	s.emit(realtime.Event{Type: "order.updated", ID: out.Order.Id, Version: out.Order.Version})
+	s.emit(ctx, realtime.Event{Type: "order.updated", ID: out.Order.Id, Version: out.Order.Version})
 	if freedTable != "" {
-		s.emit(realtime.Event{Type: "table.updated", ID: freedTable})
+		s.emit(ctx, realtime.Event{Type: "table.updated", ID: freedTable})
 	}
 	return out, nil
 }
@@ -709,6 +709,6 @@ func (s *Service) SetGuestCount(ctx context.Context, req *restaurantv1.SetGuestC
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "order.updated", ID: out.Order.Id, Version: out.Order.Version})
+	s.emit(ctx, realtime.Event{Type: "order.updated", ID: out.Order.Id, Version: out.Order.Version})
 	return out, nil
 }

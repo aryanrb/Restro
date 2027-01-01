@@ -7,6 +7,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -39,7 +41,7 @@ func newFixture(t *testing.T) *fixture {
 	if url == "" {
 		t.Skip("set TEST_DATABASE_URL to run catalog integration tests")
 	}
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pool, err := db.New(ctx, url)
 	if err != nil {
 		t.Fatalf("db.New: %v", err)
@@ -48,7 +50,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := db.RunMigrations(ctx, pool); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `TRUNCATE users, sessions, devices, audit_log, item_modifier_groups, modifiers,
+	if _, err := dbtest.Admin().Exec(ctx, `TRUNCATE users, sessions, devices, audit_log, item_modifier_groups, modifiers,
 		modifier_groups, item_variants, menu_items, menu_categories, stations, dining_tables, areas RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
@@ -64,7 +66,7 @@ func newFixture(t *testing.T) *fixture {
 // interceptor, exactly as a request would be.
 func (f *fixture) as(role string) context.Context {
 	f.t.Helper()
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pw, err := auth.HashSecret("secret123")
 	if err != nil {
 		f.t.Fatalf("hash: %v", err)
@@ -204,7 +206,7 @@ func TestSaveItemUpsertsVariantsByID(t *testing.T) {
 	if it2.Variants[1].Id == half || it2.Variants[1].Id == full || it2.Variants[1].Name.En != "Family" {
 		t.Fatalf("new variant wrong: %+v", it2.Variants[1])
 	}
-	if _, err := f.q.GetVariant(context.Background(), uuid.MustParse(half)); err == nil {
+	if _, err := f.q.GetVariant(dbtest.Ctx(), uuid.MustParse(half)); err == nil {
 		t.Fatalf("removed variant Half still exists")
 	}
 
@@ -255,7 +257,7 @@ func TestSaveModifierGroupUpsertsModifiersByID(t *testing.T) {
 	if id := g2.Modifiers[2].Id; id == egg || id == cheese || id == olive {
 		t.Fatalf("Bacon should be new, got %s", id)
 	}
-	if _, err := f.q.GetModifierByID(context.Background(), uuid.MustParse(egg)); err == nil {
+	if _, err := f.q.GetModifierByID(dbtest.Ctx(), uuid.MustParse(egg)); err == nil {
 		t.Fatalf("removed modifier Egg still exists")
 	}
 
@@ -323,7 +325,7 @@ func TestMoveItemStaysWithinCategory(t *testing.T) {
 	}
 
 	// Moving A1 into B puts it last there.
-	cur, _ := f.q.GetItem(context.Background(), uuid.MustParse(a1.Id))
+	cur, _ := f.q.GetItem(dbtest.Ctx(), uuid.MustParse(a1.Id))
 	if _, err := f.svc.SaveItem(f.ctx, &restaurantv1.MenuItemInput{
 		Id: ptr(a1.Id), CategoryId: catB, StationId: st, Name: lt("A1"), PricePaisa: 10000, Color: red, Active: true,
 	}, ptr(cur.Version)); err != nil {

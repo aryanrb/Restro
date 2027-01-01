@@ -153,7 +153,7 @@ func (s *Service) SaveCategory(ctx context.Context, id string, name *restaurantv
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "menu.updated"})
+	s.emit(ctx, realtime.Event{Type: "menu.updated"})
 	return toCategory(saved), nil
 }
 
@@ -185,7 +185,7 @@ func (s *Service) DeleteCategory(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	s.emit(realtime.Event{Type: "menu.updated"})
+	s.emit(ctx, realtime.Event{Type: "menu.updated"})
 	return nil
 }
 
@@ -223,7 +223,7 @@ func (s *Service) MoveCategory(ctx context.Context, id string, move restaurantv1
 	if err != nil {
 		return err
 	}
-	s.emit(realtime.Event{Type: "menu.updated"})
+	s.emit(ctx, realtime.Event{Type: "menu.updated"})
 	return nil
 }
 
@@ -336,7 +336,7 @@ func (s *Service) SaveItem(ctx context.Context, in *restaurantv1.MenuItemInput, 
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "menu.updated"})
+	s.emit(ctx, realtime.Event{Type: "menu.updated"})
 	return result, nil
 }
 
@@ -443,7 +443,7 @@ func (s *Service) MoveItem(ctx context.Context, id string, move restaurantv1.Mov
 	if err != nil {
 		return err
 	}
-	s.emit(realtime.Event{Type: "menu.updated"})
+	s.emit(ctx, realtime.Event{Type: "menu.updated"})
 	return nil
 }
 
@@ -475,7 +475,7 @@ func (s *Service) SetItemImage(ctx context.Context, id string, image []byte, con
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "menu.updated"})
+	s.emit(ctx, realtime.Event{Type: "menu.updated"})
 	return result, nil
 }
 
@@ -505,7 +505,7 @@ func (s *Service) Set86(ctx context.Context, ids []string, is86d bool) error {
 		return err
 	}
 	for _, id := range ids {
-		s.emit(realtime.Event{Type: "item.86d", ID: id})
+		s.emit(ctx, realtime.Event{Type: "item.86d", ID: id})
 	}
 	return nil
 }
@@ -579,7 +579,7 @@ func (s *Service) SaveModifierGroup(ctx context.Context, in *restaurantv1.Modifi
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "menu.updated"})
+	s.emit(ctx, realtime.Event{Type: "menu.updated"})
 	return result, nil
 }
 
@@ -650,7 +650,7 @@ func (s *Service) DeleteModifierGroup(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	s.emit(realtime.Event{Type: "menu.updated"})
+	s.emit(ctx, realtime.Event{Type: "menu.updated"})
 	return nil
 }
 

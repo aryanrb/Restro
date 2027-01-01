@@ -8,6 +8,8 @@ import (
 
 	"github.com/oneaccord/restro/api/internal/db/sqlc"
 	"github.com/oneaccord/restro/api/internal/dbx"
+	"github.com/oneaccord/restro/api/internal/tenancy"
+	"github.com/oneaccord/restro/api/internal/tenant"
 )
 
 // summaryGrace: the day summary goes out at closing time + 30 min (or when the
@@ -22,9 +24,7 @@ func (s *Service) RunSummaryTimer(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
-		if err := s.SendDueSummaries(ctx, time.Now()); err != nil && ctx.Err() == nil {
-			s.log.Error("alerts: day summary", zap.Error(err))
-		}
+		s.SendDueSummariesAll(ctx, time.Now())
 		select {
 		case <-ctx.Done():
 			return
@@ -33,7 +33,23 @@ func (s *Service) RunSummaryTimer(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// SendDueSummaries does one timer tick at now.
+// SendDueSummariesAll runs one timer tick for every restaurant, each in its own scope.
+func (s *Service) SendDueSummariesAll(ctx context.Context, now time.Time) {
+	ids, err := tenancy.ListRestaurantIDs(tenant.Unscoped(ctx), s.q)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.log.Error("alerts: list restaurants", zap.Error(err))
+		}
+		return
+	}
+	for _, id := range ids {
+		if err := s.SendDueSummaries(tenant.WithRestaurant(ctx, id), now); err != nil && ctx.Err() == nil {
+			s.log.Error("alerts: day summary", zap.String("restaurant", id.String()), zap.Error(err))
+		}
+	}
+}
+
+// SendDueSummaries does one timer tick at now for ctx's restaurant.
 func (s *Service) SendDueSummaries(ctx context.Context, now time.Time) error {
 	ctx, _ = WithEvents(ctx)
 	defer SendQueuedPushes(ctx) // after the transaction committed

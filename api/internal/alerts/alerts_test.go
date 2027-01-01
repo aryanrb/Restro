@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -71,7 +73,7 @@ func newFixture(t *testing.T) *fixture {
 	if url == "" {
 		t.Skip("set TEST_DATABASE_URL to run alerts integration tests")
 	}
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pool, err := db.New(ctx, url)
 	if err != nil {
 		t.Fatalf("db.New: %v", err)
@@ -80,7 +82,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := db.RunMigrations(ctx, pool); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `TRUNCATE alert_pushes, alerts, users, sessions, devices, audit_log, processed_commands,
+	if _, err := dbtest.Admin().Exec(ctx, `TRUNCATE alert_pushes, alerts, users, sessions, devices, audit_log, processed_commands,
 		orders, order_items, order_item_modifiers, invoices, invoice_lines, invoice_prints, invoice_counters, payments, cbms_outbox,
 		shifts, shift_adjustments, menu_items, menu_categories, stations, dining_tables, areas, modifier_groups,
 		customers, repayments, inventory_items, stock_movements, waste_entries, stock_counts, stock_count_lines
@@ -156,7 +158,7 @@ func (f *fixture) newUser(name, role, pin string) uuid.UUID {
 	pinHash, err := auth.HashSecret(pin)
 	f.must(err)
 	username := "u-" + uuid.NewString()[:8]
-	u, err := f.q.CreateUser(context.Background(), sqlc.CreateUserParams{RestaurantID: dbx.FirstRestaurantID(context.Background(), f.q),
+	u, err := f.q.CreateUser(dbtest.Ctx(), sqlc.CreateUserParams{RestaurantID: dbx.FirstRestaurantID(dbtest.Ctx(), f.q),
 		Name: name, Role: role, Username: dbx.Text(username), PasswordHash: dbx.Text(hash), PinHash: dbx.Text(pinHash), Language: "en", Active: true,
 	})
 	f.must(err)
@@ -167,7 +169,7 @@ func (f *fixture) newUser(name, role, pin string) uuid.UUID {
 // login logs the user in again (an audited "login") and returns their request context.
 func (f *fixture) login(id uuid.UUID) context.Context {
 	f.t.Helper()
-	_, token, err := f.authSvc.PasswordLogin(context.Background(), f.usernames[id], "secret123")
+	_, token, err := f.authSvc.PasswordLogin(dbtest.Ctx(), f.usernames[id], "secret123")
 	f.must(err)
 	req := connect.NewRequest(&restaurantv1.GetSessionRequest{})
 	req.Header().Set("Authorization", "Bearer "+token)
@@ -175,7 +177,7 @@ func (f *fixture) login(id uuid.UUID) context.Context {
 	_, _ = f.authSvc.Interceptor()(func(c context.Context, _ connect.AnyRequest) (connect.AnyResponse, error) {
 		out = c
 		return nil, nil
-	})(context.Background(), req)
+	})(dbtest.Ctx(), req)
 	if !auth.ActorFrom(out).LoggedIn() {
 		f.t.Fatal("actor not resolved")
 	}
@@ -220,7 +222,7 @@ func line(name string, item uuid.UUID) [2]any { return [2]any{name, item} }
 
 func (f *fixture) setStatus(itemID, status string) {
 	f.t.Helper()
-	_, err := f.pool.Exec(context.Background(), `UPDATE order_items SET status = $2 WHERE id = $1`, itemID, status)
+	_, err := f.pool.Exec(dbtest.Ctx(), `UPDATE order_items SET status = $2 WHERE id = $1`, itemID, status)
 	f.must(err)
 }
 
@@ -264,7 +266,7 @@ func (f *fixture) pay(ctx context.Context, o order, discount *restaurantv1.Disco
 	}
 	// The total: subtotal of the lines less the discount (no VAT / service charge here).
 	var subtotal int64
-	f.must(f.pool.QueryRow(context.Background(), `SELECT COALESCE(sum(unit_price_paisa * quantity), 0) FROM order_items WHERE id::text = ANY($1)`, ids).Scan(&subtotal))
+	f.must(f.pool.QueryRow(dbtest.Ctx(), `SELECT COALESCE(sum(unit_price_paisa * quantity), 0) FROM order_items WHERE id::text = ANY($1)`, ids).Scan(&subtotal))
 	total := subtotal
 	if discount != nil {
 		total -= subtotal * discount.Value / 10_000
@@ -304,8 +306,8 @@ func (f *fixture) closeShift(ctx context.Context, id string, counted int64) {
 func (f *fixture) ago(inv *restaurantv1.Invoice, d time.Duration) {
 	f.t.Helper()
 	// Issued invoices are immutable (DB trigger): bypass it for this test-only rewrite.
-	ctx := context.Background()
-	tx, err := f.pool.Begin(ctx)
+	ctx := dbtest.Ctx()
+	tx, err := dbtest.Admin().Begin(ctx)
 	f.must(err)
 	defer tx.Rollback(ctx)
 	_, err = tx.Exec(ctx, `SET LOCAL session_replication_role = replica`)
@@ -320,7 +322,7 @@ func (f *fixture) ago(inv *restaurantv1.Invoice, d time.Duration) {
 
 func (f *fixture) stored(rule string) []sqlc.Alert {
 	f.t.Helper()
-	all, err := f.q.ListAlerts(context.Background(), sqlc.ListAlertsParams{Rule: rule})
+	all, err := f.q.ListAlerts(dbtest.Ctx(), sqlc.ListAlertsParams{Rule: rule})
 	f.must(err)
 	slices.Reverse(all) // oldest first
 	return all
@@ -328,7 +330,7 @@ func (f *fixture) stored(rule string) []sqlc.Alert {
 
 func (f *fixture) pushes() []sqlc.AlertPush {
 	f.t.Helper()
-	p, err := f.q.ListAlertPushes(context.Background(), dbx.UUIDOpt(uuid.Nil))
+	p, err := f.q.ListAlertPushes(dbtest.Ctx(), dbx.UUIDOpt(uuid.Nil))
 	f.must(err)
 	return p
 }
@@ -396,7 +398,7 @@ func closedNow() *restaurantv1.WeekHours {
 func (f *fixture) auditCount(action string) int {
 	f.t.Helper()
 	var n int
-	f.must(f.pool.QueryRow(context.Background(), `SELECT count(*) FROM audit_log WHERE action = $1`, action).Scan(&n))
+	f.must(f.pool.QueryRow(dbtest.Ctx(), `SELECT count(*) FROM audit_log WHERE action = $1`, action).Scan(&n))
 	return n
 }
 
@@ -438,7 +440,7 @@ func TestVoidAfterKitchen(t *testing.T) {
 		t.Fatalf("params %v, audit ids %v", nums(a), a.AuditIds)
 	}
 	var action string
-	f.must(f.pool.QueryRow(context.Background(), `SELECT action FROM audit_log WHERE id = $1`, a.AuditIds[0]).Scan(&action))
+	f.must(f.pool.QueryRow(dbtest.Ctx(), `SELECT action FROM audit_log WHERE id = $1`, a.AuditIds[0]).Scan(&action))
 	if action != "order.void" {
 		t.Fatalf("linked audit action = %s", action)
 	}
@@ -723,13 +725,13 @@ func TestManagerPinLockedAfterFailedApprovals(t *testing.T) {
 func TestManagerPinLoginLockoutAlertsCashierDoesNot(t *testing.T) {
 	f := newFixture(t)
 	for range 5 {
-		_, _, _ = f.authSvc.PinLogin(context.Background(), f.hariID, "0000", &f.device)
+		_, _, _ = f.authSvc.PinLogin(dbtest.Ctx(), f.hariID, "0000", &f.device)
 	}
 	if n := len(f.stored("MANAGER_PIN_LOCKED")); n != 0 {
 		t.Fatalf("cashier lockout: %d alerts", n)
 	}
 	for range 5 {
-		_, _, _ = f.authSvc.PinLogin(context.Background(), f.sitaID, "0000", &f.device)
+		_, _, _ = f.authSvc.PinLogin(dbtest.Ctx(), f.sitaID, "0000", &f.device)
 	}
 	got := f.stored("MANAGER_PIN_LOCKED")
 	if len(got) != 1 || subjectOf(got[0]) != uuid.Nil || !slices.Contains(got[0].InvolvedIds, f.sitaID) {
@@ -820,7 +822,7 @@ func TestHighWasteAndCountLoss(t *testing.T) {
 	}
 
 	// A posted count with Rs 3,500 missing (and Rs 1,000 found over, which doesn't offset it).
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	var countID uuid.UUID
 	var number int64
 	f.must(f.pool.QueryRow(ctx, `INSERT INTO stock_counts (status, started_by_user_id) VALUES ('POSTED', $1) RETURNING id, number`, f.sitaID).Scan(&countID, &number))
@@ -855,7 +857,7 @@ func TestRuleSwitchedOffDoesNotFireAndTheChangeIsAudited(t *testing.T) {
 	}
 	// Only differences from the defaults are stored.
 	var overrides string
-	f.must(f.pool.QueryRow(context.Background(), `SELECT overrides::text FROM alert_config`).Scan(&overrides))
+	f.must(f.pool.QueryRow(dbtest.Ctx(), `SELECT overrides::text FROM alert_config`).Scan(&overrides))
 	if overrides != `{"CASH_SHORT": {"enabled": false}}` {
 		t.Fatalf("overrides = %s", overrides)
 	}
@@ -946,7 +948,7 @@ func TestFailingRuleNeverFailsTheChange(t *testing.T) {
 		t.Fatal("no shift")
 	}
 	var n int
-	f.must(f.pool.QueryRow(context.Background(), `SELECT count(*) FROM shifts`).Scan(&n))
+	f.must(f.pool.QueryRow(dbtest.Ctx(), `SELECT count(*) FROM shifts`).Scan(&n))
 	if n != 1 || f.auditCount("shift.open") != 1 {
 		t.Fatalf("shifts = %d, audit = %d", n, f.auditCount("shift.open"))
 	}
@@ -955,7 +957,7 @@ func TestFailingRuleNeverFailsTheChange(t *testing.T) {
 func TestAlertsAreNeverDeleted(t *testing.T) {
 	f := newFixture(t)
 	f.closeShift(f.hari, f.openShift(f.hari, 100_000), 0)
-	if _, err := f.pool.Exec(context.Background(), `DELETE FROM alerts`); err == nil {
+	if _, err := f.pool.Exec(dbtest.Ctx(), `DELETE FROM alerts`); err == nil {
 		t.Fatal("delete allowed")
 	}
 }
@@ -1237,19 +1239,19 @@ func TestSummaryTimerAfterClosingPlus30(t *testing.T) {
 		}
 		return n, todays
 	}
-	f.must(f.al.SendDueSummaries(context.Background(), time.Now()))
+	f.must(f.al.SendDueSummaries(dbtest.Ctx(), time.Now()))
 	n, todays := summaries()
 	if n == 0 || !todays {
 		t.Fatalf("summaries = %d (today's: %v)", n, todays)
 	}
-	f.must(f.al.SendDueSummaries(context.Background(), time.Now())) // once per business day
+	f.must(f.al.SendDueSummaries(dbtest.Ctx(), time.Now())) // once per business day
 	if again, _ := summaries(); again != n {
 		t.Fatalf("summaries %d → %d", n, again)
 	}
 	// An open shift holds it back.
-	f.must(f.pool.QueryRow(context.Background(), `DELETE FROM alert_pushes RETURNING 1`).Scan(new(int)))
+	f.must(f.pool.QueryRow(dbtest.Ctx(), `DELETE FROM alert_pushes RETURNING 1`).Scan(new(int)))
 	f.openShift(f.hari, 0)
-	f.must(f.al.SendDueSummaries(context.Background(), time.Now()))
+	f.must(f.al.SendDueSummaries(dbtest.Ctx(), time.Now()))
 	if again, _ := summaries(); again != 0 {
 		t.Fatalf("summary with a shift open: %d", again)
 	}

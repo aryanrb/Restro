@@ -1,12 +1,13 @@
 package server_test
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/oneaccord/restro/api/internal/dbtest"
 
 	"go.uber.org/zap"
 
@@ -48,7 +49,7 @@ func TestGuestPublicServiceCannotReachStaff(t *testing.T) {
 	if url == "" {
 		t.Skip("set TEST_DATABASE_URL to run the public guest call")
 	}
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pool, err := db.New(ctx, url)
 	if err != nil {
 		t.Fatalf("db.New: %v", err)

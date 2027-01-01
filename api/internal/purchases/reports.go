@@ -210,7 +210,7 @@ func (s *Service) SavePurchaseSettings(ctx context.Context, in *restaurantv1.Ite
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "inventory.updated", ID: "inventory"})
+	s.emit(ctx, realtime.Event{Type: "inventory.updated", ID: "inventory"})
 	return out, nil
 }
 

@@ -35,9 +35,9 @@ func requireKitchenRole(ctx context.Context) (*auth.Actor, error) {
 	return auth.RequireRole(ctx, auth.RoleOwner, auth.RoleManager, auth.RoleKitchen)
 }
 
-func (s *Service) emit(ev realtime.Event) {
+func (s *Service) emit(ctx context.Context, ev realtime.Event) {
 	if s.hub != nil {
-		s.hub.Broadcast(ev)
+		s.hub.Broadcast(ctx, ev)
 	}
 }
 
@@ -112,9 +112,9 @@ func result(orders []*restaurantv1.Order) *restaurantv1.KitchenActionResponse {
 }
 
 // emitOrders sends order.updated for each changed order, with its new version.
-func (s *Service) emitOrders(orders []*restaurantv1.Order) {
+func (s *Service) emitOrders(ctx context.Context, orders []*restaurantv1.Order) {
 	for _, o := range orders {
-		s.emit(realtime.Event{Type: "order.updated", ID: o.Id, Version: o.Version})
+		s.emit(ctx, realtime.Event{Type: "order.updated", ID: o.Id, Version: o.Version})
 	}
 }
 
@@ -167,10 +167,10 @@ func (s *Service) transition(ctx context.Context, itemIDs []string, to string, f
 	}
 	if notifyWaiter {
 		for _, id := range ids {
-			s.emit(realtime.Event{Type: "item.ready", ID: id.String()})
+			s.emit(ctx, realtime.Event{Type: "item.ready", ID: id.String()})
 		}
 	}
-	s.emitOrders(updated)
+	s.emitOrders(ctx, updated)
 	return result(updated), nil
 }
 
@@ -212,9 +212,9 @@ func (s *Service) BumpTicket(ctx context.Context, orderID, stationID string) (*r
 		return nil, err
 	}
 	for _, id := range readied {
-		s.emit(realtime.Event{Type: "item.ready", ID: id.String()})
+		s.emit(ctx, realtime.Event{Type: "item.ready", ID: id.String()})
 	}
-	s.emitOrders([]*restaurantv1.Order{updated})
+	s.emitOrders(ctx, []*restaurantv1.Order{updated})
 	return result([]*restaurantv1.Order{updated}), nil
 }
 

@@ -252,10 +252,11 @@ func (q *Queries) SeedRestaurantRows(ctx context.Context, name string) error {
 }
 
 const setRestaurantScope = `-- name: SetRestaurantScope :exec
-SELECT set_config('app.restaurant_id', $1::text, true)
+SELECT set_config('app.restaurant_id', $1::text, true), set_config('app.bypass', '', true)
 `
 
-// Acts for a restaurant until the end of the current transaction.
+// Acts for a restaurant (and only it: no longer unscoped) until the end of the
+// current transaction.
 func (q *Queries) SetRestaurantScope(ctx context.Context, restaurantID string) error {
 	_, err := q.db.Exec(ctx, setRestaurantScope, restaurantID)
 	return err

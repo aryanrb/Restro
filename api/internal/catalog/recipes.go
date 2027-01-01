@@ -182,7 +182,7 @@ func (s *Service) SaveRecipe(ctx context.Context, req *restaurantv1.SaveRecipeRe
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "menu.updated"})
+	s.emit(ctx, realtime.Event{Type: "menu.updated"})
 	return result, nil
 }
 
@@ -221,7 +221,7 @@ func (s *Service) SaveModifierRecipe(ctx context.Context, req *restaurantv1.Save
 	if err != nil {
 		return err
 	}
-	s.emit(realtime.Event{Type: "menu.updated"})
+	s.emit(ctx, realtime.Event{Type: "menu.updated"})
 	return nil
 }
 

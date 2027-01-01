@@ -1,6 +1,9 @@
 // Package realtime is the in-process WebSocket hub. One deployment = one process,
 // so no broker is needed. Server -> client "something changed" pokes only; clients
 // refetch via Connect. See proto/websocket-events.md for the catalogue.
+//
+// Events are per restaurant: Broadcast stamps the restaurant of its context, and
+// a socket only receives its own restaurant's events.
 package realtime
 
 import (
@@ -11,6 +14,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/google/uuid"
+
+	"github.com/oneaccord/restro/api/internal/tenant"
 )
 
 // Event is a poke. It is marshalled to a JSON text frame: {"type","id","version"}.
@@ -19,11 +25,15 @@ type Event struct {
 	Type    string `json:"type"`
 	ID      string `json:"id"`
 	Version int64  `json:"version,omitempty"`
+	// RestaurantID is the restaurant the event belongs to (set by Broadcast from
+	// its context; never sent to clients). In-process subscribers filter on it.
+	RestaurantID uuid.UUID `json:"-"`
 }
 
 type client struct {
-	conn *websocket.Conn
-	send chan []byte
+	conn       *websocket.Conn
+	send       chan []byte
+	restaurant uuid.UUID
 }
 
 // Hub fans events out to every connected client. A slow client is dropped rather
@@ -39,7 +49,7 @@ func NewHub() *Hub {
 }
 
 // Subscribe registers an in-process listener (tests, future server-side
-// consumers). Like socket clients it never blocks the hub: an event that does not
+// consumers). It receives every restaurant's events; filter on Event.RestaurantID. Like socket clients it never blocks the hub: an event that does not
 // fit in the buffer is dropped for that listener. cancel unregisters it.
 func (h *Hub) Subscribe(buffer int) (<-chan Event, func()) {
 	ch := make(chan Event, buffer)
@@ -53,10 +63,12 @@ func (h *Hub) Subscribe(buffer int) (<-chan Event, func()) {
 	}
 }
 
-// Broadcast delivers ev to every client with room in its buffer. Clients whose
-// buffer is full are dropped (closed), on the theory that a reconnect + refetch is
-// always correct and a blocked hub never is.
-func (h *Hub) Broadcast(ev Event) {
+// Broadcast delivers ev to every client of ctx's restaurant with room in its
+// buffer. Clients whose buffer is full are dropped (closed), on the theory that a
+// reconnect + refetch is always correct and a blocked hub never is. A context
+// without a restaurant reaches no socket (only in-process subscribers).
+func (h *Hub) Broadcast(ctx context.Context, ev Event) {
+	ev.RestaurantID, _ = tenant.RestaurantID(ctx)
 	data, err := json.Marshal(ev)
 	if err != nil {
 		return
@@ -70,6 +82,9 @@ func (h *Hub) Broadcast(ev Event) {
 		}
 	}
 	for c := range h.clients {
+		if c.restaurant == uuid.Nil || c.restaurant != ev.RestaurantID {
+			continue
+		}
 		select {
 		case c.send <- data:
 		default:
@@ -97,9 +112,11 @@ func (h *Hub) remove(c *client) {
 	h.mu.Unlock()
 }
 
-// ServeHTTP upgrades the request and registers the connection. It does not
+// ServeHTTP upgrades the request and registers the connection under the
+// restaurant of the request context (tenant.WithRestaurant). It does not
 // authenticate: the server mounts it behind a session check (see server.wsAuth),
-// which rejects an upgrade without a valid session cookie / bearer token.
+// which rejects an upgrade without a valid session cookie / bearer token and puts
+// the session's restaurant into the context.
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		InsecureSkipVerify: true, // ponytail: origin checked by Caddy in deploy; tighten with OriginPatterns there
@@ -107,7 +124,8 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	c := &client{conn: conn, send: make(chan []byte, 16)}
+	rid, _ := tenant.RestaurantID(r.Context())
+	c := &client{conn: conn, send: make(chan []byte, 16), restaurant: rid}
 	h.add(c)
 
 	ctx := r.Context()

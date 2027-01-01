@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"github.com/google/uuid"
 
 	restaurantv1 "github.com/oneaccord/restro/api/gen/restaurant/v1"
@@ -16,7 +18,7 @@ import (
 func (f *fixture) bill(status string, itemIDs ...string) {
 	f.t.Helper()
 	f.invoiceNo++
-	inv, err := f.q.CreateInvoice(context.Background(), sqlc.CreateInvoiceParams{
+	inv, err := f.q.CreateInvoice(dbtest.Ctx(), sqlc.CreateInvoiceParams{
 		FiscalYear: "2083/84", Number: f.invoiceNo, Mode: "ESTIMATE", BsDate: "2083.08.10", BsYear: 2083, BsMonth: 8, BsDay: 10,
 		SubtotalPaisa: 1, TaxablePaisa: 1, TotalPaisa: 1,
 	})
@@ -33,7 +35,7 @@ func (f *fixture) bill(status string, itemIDs ...string) {
 
 func (f *fixture) orderStatus(ocid string) string {
 	f.t.Helper()
-	o, err := f.q.GetOrderByClientID(context.Background(), uuid.MustParse(ocid))
+	o, err := f.q.GetOrderByClientID(dbtest.Ctx(), uuid.MustParse(ocid))
 	if err != nil {
 		f.t.Fatalf("get order: %v", err)
 	}
@@ -42,11 +44,11 @@ func (f *fixture) orderStatus(ocid string) string {
 
 func (f *fixture) closeIfDone(ocid string) bool {
 	f.t.Helper()
-	o, err := f.q.GetOrderByClientID(context.Background(), uuid.MustParse(ocid))
+	o, err := f.q.GetOrderByClientID(dbtest.Ctx(), uuid.MustParse(ocid))
 	if err != nil {
 		f.t.Fatalf("get order: %v", err)
 	}
-	closed, err := CloseIfDone(context.Background(), f.q, o.ID)
+	closed, err := CloseIfDone(dbtest.Ctx(), f.q, o.ID)
 	if err != nil {
 		f.t.Fatalf("CloseIfDone: %v", err)
 	}

@@ -4,6 +4,7 @@
 package catalog
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -42,9 +43,9 @@ func NewService(pool *pgxpool.Pool, hub *realtime.Hub, log *zap.Logger) *Service
 	return &Service{pool: pool, q: sqlc.New(pool), hub: hub, log: log}
 }
 
-func (s *Service) emit(ev realtime.Event) {
+func (s *Service) emit(ctx context.Context, ev realtime.Event) {
 	if s.hub != nil {
-		s.hub.Broadcast(ev)
+		s.hub.Broadcast(ctx, ev)
 	}
 }
 

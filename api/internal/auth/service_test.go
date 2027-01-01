@@ -6,6 +6,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"github.com/jackc/pgx/v5/pgtype"
 	"go.uber.org/zap"
 
@@ -24,7 +26,7 @@ func newTestService(t *testing.T) (*auth.Service, *sqlc.Queries) {
 	if url == "" {
 		t.Skip("set TEST_DATABASE_URL to run auth integration tests")
 	}
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pool, err := db.New(ctx, url)
 	if err != nil {
 		t.Fatalf("db.New: %v", err)
@@ -32,7 +34,7 @@ func newTestService(t *testing.T) (*auth.Service, *sqlc.Queries) {
 	if err := db.RunMigrations(ctx, pool); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if _, err := pool.Exec(ctx, "TRUNCATE sessions, devices, audit_log, processed_commands, users RESTART IDENTITY CASCADE"); err != nil {
+	if _, err := dbtest.Admin().Exec(ctx, "TRUNCATE sessions, devices, audit_log, processed_commands, users RESTART IDENTITY CASCADE"); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	t.Cleanup(pool.Close)
@@ -63,7 +65,7 @@ func seedOwnerActor(t *testing.T, ctx context.Context, svc *auth.Service, q *sql
 }
 
 func TestPasswordLogin(t *testing.T) {
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	svc, q := newTestService(t)
 	seedOwnerActor(t, ctx, svc, q)
 
@@ -80,7 +82,7 @@ func TestPasswordLogin(t *testing.T) {
 }
 
 func TestPinLockoutAndReset(t *testing.T) {
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	svc, q := newTestService(t)
 	owner := seedOwnerActor(t, ctx, svc, q)
 
@@ -115,7 +117,7 @@ func TestPinLockoutAndReset(t *testing.T) {
 }
 
 func TestPinLoginNeedsSharedDevice(t *testing.T) {
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	svc, q := newTestService(t)
 	owner := seedOwnerActor(t, ctx, svc, q)
 	waiter, _ := svc.SaveStaff(ctx, owner, auth.StaffInput{Name: "Gita", Role: auth.RoleWaiter, Active: true, Pin: "4444"})
@@ -128,7 +130,7 @@ func TestPinLoginNeedsSharedDevice(t *testing.T) {
 }
 
 func TestSaveStaffRules(t *testing.T) {
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	svc, q := newTestService(t)
 	owner := seedOwnerActor(t, ctx, svc, q)
 
@@ -158,7 +160,7 @@ func TestSaveStaffRules(t *testing.T) {
 }
 
 func TestManagerApproval(t *testing.T) {
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	svc, q := newTestService(t)
 	owner := seedOwnerActor(t, ctx, svc, q)
 

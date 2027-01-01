@@ -177,7 +177,7 @@ func (s *Service) StartCount(ctx context.Context, req *restaurantv1.StartCountRe
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "count.updated", ID: out.Id})
+	s.emit(ctx, realtime.Event{Type: "count.updated", ID: out.Id})
 	return out, nil
 }
 
@@ -252,7 +252,7 @@ func (s *Service) countTx(ctx context.Context, actor *auth.Actor, id string, fn 
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "count.updated", ID: out.Id})
+	s.emit(ctx, realtime.Event{Type: "count.updated", ID: out.Id})
 	return out, nil
 }
 
@@ -499,7 +499,7 @@ func (s *Service) SaveCountList(ctx context.Context, req *restaurantv1.SaveCount
 	if err != nil {
 		return nil, connecterr.Internal(err)
 	}
-	s.emit(realtime.Event{Type: "count.updated", ID: "lists"})
+	s.emit(ctx, realtime.Event{Type: "count.updated", ID: "lists"})
 	return countListView(saved), nil
 }
 

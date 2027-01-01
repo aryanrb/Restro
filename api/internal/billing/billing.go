@@ -5,6 +5,7 @@
 package billing
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -39,9 +40,9 @@ func NewService(pool *pgxpool.Pool, hub *realtime.Hub, authSvc *auth.Service, lo
 	return &Service{pool: pool, q: sqlc.New(pool), hub: hub, auth: authSvc, providers: defaultProviders(), log: log}
 }
 
-func (s *Service) emit(ev realtime.Event) {
+func (s *Service) emit(ctx context.Context, ev realtime.Event) {
 	if s.hub != nil {
-		s.hub.Broadcast(ev)
+		s.hub.Broadcast(ctx, ev)
 	}
 }
 

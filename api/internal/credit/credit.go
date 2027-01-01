@@ -62,9 +62,9 @@ func NewService(pool *pgxpool.Pool, hub *realtime.Hub, log *zap.Logger) *Service
 	return &Service{pool: pool, q: sqlc.New(pool), hub: hub, log: log}
 }
 
-func (s *Service) emit(ev realtime.Event) {
+func (s *Service) emit(ctx context.Context, ev realtime.Event) {
 	if s.hub != nil {
-		s.hub.Broadcast(ev)
+		s.hub.Broadcast(ctx, ev)
 	}
 }
 
@@ -259,7 +259,7 @@ func (s *Service) CreateCustomer(ctx context.Context, req *restaurantv1.CreateCu
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: EventCustomerUpdated, ID: out.Id})
+	s.emit(ctx, realtime.Event{Type: EventCustomerUpdated, ID: out.Id})
 	return out, nil
 }
 
@@ -339,7 +339,7 @@ func (s *Service) UpdateCustomer(ctx context.Context, req *restaurantv1.UpdateCu
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: EventCustomerUpdated, ID: out.Id})
+	s.emit(ctx, realtime.Event{Type: EventCustomerUpdated, ID: out.Id})
 	return out, nil
 }
 
@@ -384,7 +384,7 @@ func (s *Service) SetCustomerActive(ctx context.Context, req *restaurantv1.SetCu
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: EventCustomerUpdated, ID: out.Id})
+	s.emit(ctx, realtime.Event{Type: EventCustomerUpdated, ID: out.Id})
 	return out, nil
 }
 

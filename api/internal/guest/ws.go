@@ -20,7 +20,7 @@ import (
 func (s *Service) WatchHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		code := r.URL.Query().Get("t")
-		t, err := tableByCode(r.Context(), s.q, code)
+		scoped, t, err := s.enter(r.Context(), code)
 		if err != nil {
 			http.Error(w, "table code is not valid", http.StatusNotFound)
 			return
@@ -38,7 +38,7 @@ func (s *Service) WatchHandler() http.Handler {
 		defer conn.CloseNow()
 		events, cancel := s.hub.Subscribe(64)
 		defer cancel()
-		ctx := conn.CloseRead(r.Context()) // we never act on client frames
+		ctx := conn.CloseRead(scoped) // we never act on client frames; acts for the table's restaurant
 		tableID := t.ID.String()
 		frame, _ := json.Marshal(realtime.Event{Type: EventStatus, ID: tableID})
 
@@ -47,6 +47,9 @@ func (s *Service) WatchHandler() http.Handler {
 			case <-ctx.Done():
 				return
 			case ev := <-events:
+				if ev.RestaurantID != t.RestaurantID {
+					continue // another restaurant's event
+				}
 				relevant := false
 				switch ev.Type {
 				case EventStatus:

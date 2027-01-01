@@ -1,7 +1,6 @@
 package tenancy_test
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -11,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,6 +19,7 @@ import (
 	"github.com/oneaccord/restro/api/internal/db"
 	"github.com/oneaccord/restro/api/internal/db/sqlc"
 	"github.com/oneaccord/restro/api/internal/tenancy"
+	"github.com/oneaccord/restro/api/internal/tenant"
 )
 
 func newPool(t *testing.T) *pgxpool.Pool {
@@ -26,7 +28,7 @@ func newPool(t *testing.T) *pgxpool.Pool {
 	if url == "" {
 		t.Skip("set TEST_DATABASE_URL to run tenancy integration tests")
 	}
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pool, err := db.New(ctx, url)
 	if err != nil {
 		t.Fatalf("db.New: %v", err)
@@ -41,7 +43,7 @@ func newPool(t *testing.T) *pgxpool.Pool {
 // scoped returns a dedicated connection acting for restaurant id.
 func scoped(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) *pgxpool.Conn {
 	t.Helper()
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +52,7 @@ func scoped(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) *pgxpool.Conn {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_, _ = conn.Exec(context.Background(), "SELECT set_config('app.restaurant_id', '', false)")
+		_, _ = conn.Exec(dbtest.Ctx(), "SELECT set_config('app.restaurant_id', '', false)")
 		conn.Release()
 	})
 	return conn
@@ -59,7 +61,8 @@ func scoped(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) *pgxpool.Conn {
 // newRestaurant creates a restaurant B through tenancy.CreateRestaurant.
 func newRestaurant(t *testing.T, pool *pgxpool.Pool, name string) sqlc.Restaurant {
 	t.Helper()
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
+	ctx = tenant.Unscoped(ctx)
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +83,7 @@ func newRestaurant(t *testing.T, pool *pgxpool.Pool, name string) sqlc.Restauran
 
 func firstRestaurant(t *testing.T, pool *pgxpool.Pool) sqlc.Restaurant {
 	t.Helper()
-	r, err := sqlc.New(pool).FirstRestaurant(context.Background())
+	r, err := sqlc.New(pool).FirstRestaurant(tenant.Unscoped(dbtest.Ctx()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +91,7 @@ func firstRestaurant(t *testing.T, pool *pgxpool.Pool) sqlc.Restaurant {
 }
 
 func TestCreateRestaurantSeedsItsRows(t *testing.T) {
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pool := newPool(t)
 	a := firstRestaurant(t, pool)
 	qa := sqlc.New(scoped(t, pool, a.ID))
@@ -134,7 +137,7 @@ func TestCreateRestaurantSeedsItsRows(t *testing.T) {
 // Two restaurants allocating invoice numbers concurrently in the same fiscal year
 // each get their own gapless sequence from 1.
 func TestInvoiceNumbersPerRestaurant(t *testing.T) {
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pool := newPool(t)
 	a := firstRestaurant(t, pool)
 	b := newRestaurant(t, pool, "Invoice Cafe")
@@ -199,7 +202,7 @@ func isUniqueViolation(err error) bool {
 }
 
 func TestSamePhoneAndSupplierInTwoRestaurants(t *testing.T) {
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pool := newPool(t)
 	a := newRestaurant(t, pool, "Phone A")
 	b := newRestaurant(t, pool, "Phone B")
@@ -225,7 +228,7 @@ func TestSamePhoneAndSupplierInTwoRestaurants(t *testing.T) {
 }
 
 func TestInvoiceRestaurantImmutable(t *testing.T) {
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pool := newPool(t)
 	a := newRestaurant(t, pool, "Immutable A")
 	b := newRestaurant(t, pool, "Immutable B")
@@ -237,7 +240,8 @@ func TestInvoiceRestaurantImmutable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("insert invoice: %v", err)
 	}
-	if _, err := c.Exec(ctx, "UPDATE invoices SET restaurant_id = $1 WHERE id = $2", b.ID, id); err == nil {
+	// As the owner (no RLS), so only the immutability trigger can stop it.
+	if _, err := dbtest.Admin().Exec(ctx, "UPDATE invoices SET restaurant_id = $1 WHERE id = $2", b.ID, id); err == nil {
 		t.Fatal("moving an invoice to another restaurant must fail")
 	}
 }

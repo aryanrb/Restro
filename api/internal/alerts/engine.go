@@ -351,7 +351,7 @@ func EventsInterceptor(hub *realtime.Hub) connect.UnaryInterceptorFunc {
 			resp, err := next(ctx, req)
 			if hub != nil {
 				for _, ev := range take() {
-					hub.Broadcast(ev)
+					hub.Broadcast(ctx, ev)
 				}
 			}
 			SendQueuedPushes(ctx)

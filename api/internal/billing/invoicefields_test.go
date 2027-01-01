@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"github.com/google/uuid"
 
 	restaurantv1 "github.com/oneaccord/restro/api/gen/restaurant/v1"
@@ -29,7 +31,7 @@ func (f *billFixture) withSettings(sql string, args ...any) {
 	f.t.Helper()
 	f.exec(sql, args...)
 	f.t.Cleanup(func() {
-		_, _ = f.pool.Exec(context.Background(), `UPDATE settings SET name_en = '', name_ne = '', address = '', pan_number = '',
+		_, _ = f.pool.Exec(dbtest.Ctx(), `UPDATE settings SET name_en = '', name_ne = '', address = '', pan_number = '',
 			logo_url = '', billing_mode = 'ESTIMATE' WHERE id = 1`)
 	})
 }
@@ -80,7 +82,7 @@ func TestInvoiceSellerSnapshotFrozenAfterSettingsChange(t *testing.T) {
 	checkSeller("list", list.Invoices[0].GetSeller())
 
 	// And the DB refuses to rewrite the snapshot.
-	if _, err := f.pool.Exec(context.Background(), `UPDATE invoices SET seller_name_en = 'x' WHERE id = $1`, issued.Id); err == nil {
+	if _, err := f.pool.Exec(dbtest.Ctx(), `UPDATE invoices SET seller_name_en = 'x' WHERE id = $1`, issued.Id); err == nil {
 		t.Fatal("seller snapshot was updatable")
 	}
 }
@@ -205,7 +207,7 @@ func TestInvoicePrintLogOriginalAndReprint(t *testing.T) {
 	if n := f.count(`SELECT count(*) FROM invoice_prints WHERE invoice_id = $1`, inv.Id); n != 2 {
 		t.Fatalf("invoice_prints rows = %d, want 2", n)
 	}
-	if _, err := f.pool.Exec(context.Background(), `DELETE FROM invoice_prints WHERE invoice_id = $1`, inv.Id); err == nil {
+	if _, err := f.pool.Exec(dbtest.Ctx(), `DELETE FROM invoice_prints WHERE invoice_id = $1`, inv.Id); err == nil {
 		t.Fatal("print log was deletable")
 	}
 	// Unknown invoice: nothing logged.
@@ -225,7 +227,7 @@ func TestInvoiceLinesCarryClientIDsAndBilingualVariant(t *testing.T) {
 	inv := f.payAll(f.owner, ocid, 30000)
 
 	clientIDs := map[string]string{}
-	rows, err := f.pool.Query(context.Background(), `SELECT id::text, client_id::text FROM order_items WHERE id = ANY($1)`, items)
+	rows, err := f.pool.Query(dbtest.Ctx(), `SELECT id::text, client_id::text FROM order_items WHERE id = ANY($1)`, items)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +269,7 @@ func TestInvoicePlace(t *testing.T) {
 
 	// Dine-in: the table's name.
 	var tableID uuid.UUID
-	if err := f.pool.QueryRow(context.Background(), `WITH a AS (INSERT INTO areas (name_en) VALUES ('Hall') RETURNING id)
+	if err := f.pool.QueryRow(dbtest.Ctx(), `WITH a AS (INSERT INTO areas (name_en) VALUES ('Hall') RETURNING id)
 		INSERT INTO dining_tables (area_id, name) SELECT id, 'T-7' FROM a RETURNING id`).Scan(&tableID); err != nil {
 		t.Fatalf("table: %v", err)
 	}

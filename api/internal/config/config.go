@@ -28,6 +28,9 @@ type Config struct {
 	VAPIDPublicKey  string
 	VAPIDPrivateKey string
 	VAPIDSubject    string
+	// DBAppRole is the non-owner role the app runs as (SET ROLE after connecting),
+	// so row-level security applies. Created by migration 023. DB_APP_ROLE.
+	DBAppRole string
 }
 
 // Load reads config from the environment. A local .env is loaded if present, but
@@ -44,6 +47,7 @@ func Load() (*Config, error) {
 		VAPIDPublicKey:  strings.TrimSpace(os.Getenv("VAPID_PUBLIC_KEY")),
 		VAPIDPrivateKey: strings.TrimSpace(os.Getenv("VAPID_PRIVATE_KEY")),
 		VAPIDSubject:    strings.TrimSpace(os.Getenv("VAPID_SUBJECT")),
+		DBAppRole:       getenv("DB_APP_ROLE", "restro_app"),
 	}
 	if cfg.DatabaseURL == "" {
 		return nil, fmt.Errorf("DATABASE_URL is required")

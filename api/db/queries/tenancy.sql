@@ -36,8 +36,9 @@ ON CONFLICT (user_id, restaurant_id) DO UPDATE SET role = EXCLUDED.role;
 SELECT id FROM restaurants ORDER BY created_at, id;
 
 -- name: SetRestaurantScope :exec
--- Acts for a restaurant until the end of the current transaction.
-SELECT set_config('app.restaurant_id', sqlc.arg(restaurant_id)::text, true);
+-- Acts for a restaurant (and only it: no longer unscoped) until the end of the
+-- current transaction.
+SELECT set_config('app.restaurant_id', sqlc.arg(restaurant_id)::text, true), set_config('app.bypass', '', true);
 
 -- name: SeedRestaurantRows :exec
 -- The per-restaurant singleton and counter rows of a new restaurant. Runs inside

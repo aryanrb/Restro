@@ -50,10 +50,13 @@ CREATE INDEX restaurant_staff_restaurant_idx ON restaurant_staff (restaurant_id)
 
 -- Fold the existing deployment into one org + restaurant named from settings. It
 -- is a paying on-prem customer: verified, and the trial never ends.
-INSERT INTO organisations (name)
-    VALUES (COALESCE((SELECT NULLIF(name_en, '') FROM settings WHERE id = 1), 'Restaurant'));
-INSERT INTO restaurants (organisation_id, name, trial_ends_at, email_verified)
-    VALUES ((SELECT id FROM organisations LIMIT 1),
+-- Its id is fixed so every deployment's folded-in restaurant is the same
+-- well-known row (test fixtures scope to it; production code never relies on it).
+INSERT INTO organisations (id, name)
+    VALUES ('00000000-0000-0000-0000-000000000001',
+            COALESCE((SELECT NULLIF(name_en, '') FROM settings WHERE id = 1), 'Restaurant'));
+INSERT INTO restaurants (id, organisation_id, name, trial_ends_at, email_verified)
+    VALUES ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001',
             COALESCE((SELECT NULLIF(name_en, '') FROM settings WHERE id = 1), 'Restaurant'),
             now() + interval '100 years', true);
 

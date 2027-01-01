@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"github.com/google/uuid"
 
 	restaurantv1 "github.com/oneaccord/restro/api/gen/restaurant/v1"
@@ -27,8 +29,8 @@ type menuFixture struct {
 
 func (f *fixture) menu() menuFixture {
 	f.t.Helper()
-	ctx := context.Background()
-	f.exec(`TRUNCATE modifier_groups RESTART IDENTITY CASCADE`)
+	ctx := dbtest.Ctx()
+	dbtest.MustExec(f.t, `TRUNCATE modifier_groups RESTART IDENTITY CASCADE`)
 	momo, err := f.q.GetItem(ctx, f.itemID)
 	if err != nil {
 		f.t.Fatalf("get item: %v", err)
@@ -174,7 +176,7 @@ func TestAddItemsRejectsInvalidLines(t *testing.T) {
 	ctx := f.as(auth.RoleWaiter)
 	ocid := f.newOrder(ctx, restaurantv1.OrderType_ORDER_TYPE_DINE_IN)
 
-	inactive, err := f.q.CreateItem(context.Background(), sqlc.CreateItemParams{CategoryID: m.category, NameEn: "Old", PricePaisa: 100, StationID: m.station, Active: false})
+	inactive, err := f.q.CreateItem(dbtest.Ctx(), sqlc.CreateItemParams{CategoryID: m.category, NameEn: "Old", PricePaisa: 100, StationID: m.station, Active: false})
 	if err != nil {
 		t.Fatalf("item: %v", err)
 	}
@@ -268,7 +270,7 @@ func TestAddItemsSendCreatesSentLines(t *testing.T) {
 		t.Fatalf("earlier draft status = %v, want DRAFT", st)
 	}
 	// It shows on the station's board.
-	rows, err := f.q.ListStationOpenItems(context.Background(), uuid.MustParse(itemByClientID(res.Order, sent.ClientId).StationId))
+	rows, err := f.q.ListStationOpenItems(dbtest.Ctx(), uuid.MustParse(itemByClientID(res.Order, sent.ClientId).StationId))
 	if err != nil {
 		t.Fatalf("station items: %v", err)
 	}

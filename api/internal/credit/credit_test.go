@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -52,7 +54,7 @@ func newFixture(t *testing.T) *fixture {
 	if url == "" {
 		t.Skip("set TEST_DATABASE_URL to run credit integration tests")
 	}
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pool, err := db.New(ctx, url)
 	if err != nil {
 		t.Fatalf("db.New: %v", err)
@@ -61,7 +63,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := db.RunMigrations(ctx, pool); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `TRUNCATE repayments, repayment_counters, customers, shift_adjustments, payments, cbms_outbox,
+	if _, err := dbtest.Admin().Exec(ctx, `TRUNCATE repayments, repayment_counters, customers, shift_adjustments, payments, cbms_outbox,
 		invoice_prints, invoice_lines, order_item_modifiers, order_items, invoices, invoice_counters, orders, shifts,
 		processed_commands, audit_log, sessions, devices, modifier_groups, menu_items, menu_categories, stations, users RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
@@ -101,7 +103,7 @@ func newFixture(t *testing.T) *fixture {
 // user creates a logged-in user with a PIN and returns their context.
 func (f *fixture) user(name, role, pin string) (context.Context, uuid.UUID) {
 	f.t.Helper()
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	hash, err := auth.HashSecret("secret123")
 	if err != nil {
 		f.t.Fatal(err)
@@ -200,7 +202,7 @@ func (f *fixture) ramWithLimit(limit int64) *restaurantv1.Customer {
 // seedOrder is a takeaway order of two SERVED lines (Rs 190 each, Rs 380 total).
 func (f *fixture) seedOrder() string {
 	f.t.Helper()
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	ocid := uuid.New()
 	var orderID uuid.UUID
 	if err := f.pool.QueryRow(ctx, `INSERT INTO orders (client_id, type, waiter_user_id) VALUES ($1, 'TAKEAWAY', $2) RETURNING id`, ocid, f.waiterID).Scan(&orderID); err != nil {
@@ -267,7 +269,7 @@ type auditRow struct {
 
 func (f *fixture) audits(action string) []auditRow {
 	f.t.Helper()
-	rows, err := f.pool.Query(context.Background(), `SELECT action, COALESCE(entity_id, ''), COALESCE(reason, ''), approver_user_id, COALESCE(after::text, '')
+	rows, err := f.pool.Query(dbtest.Ctx(), `SELECT action, COALESCE(entity_id, ''), COALESCE(reason, ''), approver_user_id, COALESCE(after::text, '')
 		FROM audit_log WHERE action = $1 ORDER BY id`, action)
 	if err != nil {
 		f.t.Fatal(err)
@@ -857,7 +859,7 @@ func TestCreditReportAndDashboard(t *testing.T) {
 func countRows(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) int {
 	t.Helper()
 	var n int
-	if err := pool.QueryRow(context.Background(), sql, args...).Scan(&n); err != nil {
+	if err := pool.QueryRow(dbtest.Ctx(), sql, args...).Scan(&n); err != nil {
 		t.Fatalf("count %q: %v", sql, err)
 	}
 	return n

@@ -83,12 +83,12 @@ func NewService(pool *pgxpool.Pool, hub *realtime.Hub, authSvc *auth.Service, lo
 	return &Service{pool: pool, q: sqlc.New(pool), hub: hub, auth: authSvc, log: log}
 }
 
-func (s *Service) emit(evs ...realtime.Event) {
+func (s *Service) emit(ctx context.Context, evs ...realtime.Event) {
 	if s.hub == nil {
 		return
 	}
 	for _, ev := range evs {
-		s.hub.Broadcast(ev)
+		s.hub.Broadcast(ctx, ev)
 	}
 }
 
@@ -329,7 +329,7 @@ func (s *Service) CreateSupplier(ctx context.Context, req *restaurantv1.CreateSu
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: EventSupplierUpdated, ID: out.Id})
+	s.emit(ctx, realtime.Event{Type: EventSupplierUpdated, ID: out.Id})
 	return out, nil
 }
 
@@ -386,7 +386,7 @@ func (s *Service) UpdateSupplier(ctx context.Context, req *restaurantv1.UpdateSu
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: EventSupplierUpdated, ID: out.Id})
+	s.emit(ctx, realtime.Event{Type: EventSupplierUpdated, ID: out.Id})
 	return out, nil
 }
 
@@ -428,7 +428,7 @@ func (s *Service) SetSupplierActive(ctx context.Context, req *restaurantv1.SetSu
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: EventSupplierUpdated, ID: out.Id})
+	s.emit(ctx, realtime.Event{Type: EventSupplierUpdated, ID: out.Id})
 	return out, nil
 }
 

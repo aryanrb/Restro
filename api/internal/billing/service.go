@@ -183,9 +183,9 @@ func (s *Service) IssueFullBill(ctx context.Context, req *restaurantv1.IssueFull
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "order.updated", ID: out.OrderId})
+	s.emit(ctx, realtime.Event{Type: "order.updated", ID: out.OrderId})
 	if freedTable != "" {
-		s.emit(realtime.Event{Type: "table.updated", ID: freedTable})
+		s.emit(ctx, realtime.Event{Type: "table.updated", ID: freedTable})
 	}
 	return out, nil
 }
@@ -265,9 +265,9 @@ func (s *Service) SplitByItem(ctx context.Context, req *restaurantv1.SplitByItem
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "order.updated"})
+	s.emit(ctx, realtime.Event{Type: "order.updated"})
 	if freedTable != "" {
-		s.emit(realtime.Event{Type: "table.updated", ID: freedTable})
+		s.emit(ctx, realtime.Event{Type: "table.updated", ID: freedTable})
 	}
 	return out, nil
 }
@@ -424,14 +424,14 @@ func (s *Service) CancelInvoice(ctx context.Context, req *restaurantv1.CancelInv
 		return nil, err
 	}
 	for _, oid := range reopened {
-		s.emit(realtime.Event{Type: "order.updated", ID: oid})
+		s.emit(ctx, realtime.Event{Type: "order.updated", ID: oid})
 	}
-	s.emit(realtime.Event{Type: "invoice.cancelled", ID: invID.String()})
+	s.emit(ctx, realtime.Event{Type: "invoice.cancelled", ID: invID.String()})
 	if member != uuid.Nil {
 		credited = append(credited, member)
 	}
 	for _, c := range credited {
-		s.emit(realtime.Event{Type: credit.EventCustomerUpdated, ID: c.String()})
+		s.emit(ctx, realtime.Event{Type: credit.EventCustomerUpdated, ID: c.String()})
 	}
 	return out, nil
 }

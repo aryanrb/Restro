@@ -32,7 +32,7 @@ func main() {
 	}
 
 	ctx := context.Background()
-	pool, err := db.New(ctx, cfg.DatabaseURL)
+	pool, err := db.NewWithRole(ctx, cfg.DatabaseURL, cfg.DBAppRole)
 	if err != nil {
 		log.Fatal("db connect", zap.Error(err))
 	}

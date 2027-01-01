@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 
@@ -67,7 +69,7 @@ func TestCancelInvoiceFromClosedShiftRecordsAdjustment(t *testing.T) {
 	}
 	var shiftID, origID uuid.UUID
 	var amount int64
-	if err := f.pool.QueryRow(context.Background(), `SELECT shift_id, original_shift_id, amount_paisa FROM shift_adjustments WHERE invoice_id = $1`, inv.Id).
+	if err := f.pool.QueryRow(dbtest.Ctx(), `SELECT shift_id, original_shift_id, amount_paisa FROM shift_adjustments WHERE invoice_id = $1`, inv.Id).
 		Scan(&shiftID, &origID, &amount); err != nil {
 		t.Fatalf("adjustment: %v", err)
 	}
@@ -86,7 +88,7 @@ func TestCounterSaleLabelOnOrder(t *testing.T) {
 		t.Fatalf("counter sale: %v", err)
 	}
 	var label string
-	if err := f.pool.QueryRow(context.Background(), `SELECT label FROM orders WHERE client_id = $1`, inv.OrderClientId).Scan(&label); err != nil {
+	if err := f.pool.QueryRow(dbtest.Ctx(), `SELECT label FROM orders WHERE client_id = $1`, inv.OrderClientId).Scan(&label); err != nil {
 		t.Fatal(err)
 	}
 	if label != "Sita" || inv.Place != "Sita" {
@@ -109,7 +111,7 @@ func TestAuditRowCarriesDeviceLabel(t *testing.T) {
 	_, _ = f.authSvc.Interceptor()(func(c context.Context, _ connect.AnyRequest) (connect.AnyResponse, error) {
 		onDevice = c
 		return nil, nil
-	})(context.Background(), req)
+	})(dbtest.Ctx(), req)
 	if auth.ActorFrom(onDevice).Device == nil {
 		t.Fatal("device not resolved")
 	}
@@ -118,7 +120,7 @@ func TestAuditRowCarriesDeviceLabel(t *testing.T) {
 	inv := f.payAll(onDevice, ocid, 15000)
 
 	var label string
-	if err := f.pool.QueryRow(context.Background(), `SELECT COALESCE(device_label, '') FROM audit_log WHERE action = 'invoice.issue' AND entity_id = $1`, inv.Id).Scan(&label); err != nil {
+	if err := f.pool.QueryRow(dbtest.Ctx(), `SELECT COALESCE(device_label, '') FROM audit_log WHERE action = 'invoice.issue' AND entity_id = $1`, inv.Id).Scan(&label); err != nil {
 		t.Fatal(err)
 	}
 	if label != "Counter 1" {

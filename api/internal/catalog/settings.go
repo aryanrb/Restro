@@ -73,7 +73,7 @@ func (s *Service) UpdateSettings(ctx context.Context, in *restaurantv1.SettingsI
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "settings.updated"})
+	s.emit(ctx, realtime.Event{Type: "settings.updated"})
 	return toSettings(updated), nil
 }
 
@@ -127,6 +127,6 @@ func (s *Service) SetSettingsImage(ctx context.Context, kind restaurantv1.Settin
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "settings.updated"})
+	s.emit(ctx, realtime.Event{Type: "settings.updated"})
 	return toSettings(updated), nil
 }

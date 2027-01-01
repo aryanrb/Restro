@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -40,17 +42,17 @@ func newBillFixture(t *testing.T) *billFixture {
 	// an invoice total is simply subtotal - discount.
 	f.exec(`UPDATE settings SET vat_registered = true, prices_include_vat = true, vat_rate_bp = 1300,
 		service_charge_enabled = false, round_total_to_rupee = false WHERE id = 1`)
-	f.exec(`TRUNCATE shifts, modifier_groups, menu_items, menu_categories, stations RESTART IDENTITY CASCADE`)
+	dbtest.MustExec(f.t, `TRUNCATE shifts, modifier_groups, menu_items, menu_categories, stations RESTART IDENTITY CASCADE`)
 	q := sqlc.New(pool)
-	st, err := q.CreateStation(context.Background(), sqlc.CreateStationParams{NameEn: "Kitchen"})
+	st, err := q.CreateStation(dbtest.Ctx(), sqlc.CreateStationParams{NameEn: "Kitchen"})
 	if err != nil {
 		t.Fatalf("station: %v", err)
 	}
-	cat, err := q.CreateCategory(context.Background(), sqlc.CreateCategoryParams{NameEn: "Food", Active: true})
+	cat, err := q.CreateCategory(dbtest.Ctx(), sqlc.CreateCategoryParams{NameEn: "Food", Active: true})
 	if err != nil {
 		t.Fatalf("category: %v", err)
 	}
-	it, err := q.CreateItem(context.Background(), sqlc.CreateItemParams{CategoryID: cat.ID, NameEn: "Momo", PricePaisa: 25000, StationID: st.ID, Active: true})
+	it, err := q.CreateItem(dbtest.Ctx(), sqlc.CreateItemParams{CategoryID: cat.ID, NameEn: "Momo", PricePaisa: 25000, StationID: st.ID, Active: true})
 	if err != nil {
 		t.Fatalf("item: %v", err)
 	}
@@ -60,7 +62,7 @@ func newBillFixture(t *testing.T) *billFixture {
 
 func (f *billFixture) exec(sql string, args ...any) {
 	f.t.Helper()
-	if _, err := f.pool.Exec(context.Background(), sql, args...); err != nil {
+	if _, err := f.pool.Exec(dbtest.Ctx(), sql, args...); err != nil {
 		f.t.Fatalf("exec %q: %v", sql, err)
 	}
 }
@@ -68,7 +70,7 @@ func (f *billFixture) exec(sql string, args ...any) {
 func (f *billFixture) count(sql string, args ...any) int {
 	f.t.Helper()
 	var n int
-	if err := f.pool.QueryRow(context.Background(), sql, args...).Scan(&n); err != nil {
+	if err := f.pool.QueryRow(dbtest.Ctx(), sql, args...).Scan(&n); err != nil {
 		f.t.Fatalf("count %q: %v", sql, err)
 	}
 	return n
@@ -77,7 +79,7 @@ func (f *billFixture) count(sql string, args ...any) int {
 // as returns a context for a fresh logged-in user with the given role.
 func (f *billFixture) as(role string) context.Context {
 	f.t.Helper()
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	hash, err := auth.HashSecret("secret123")
 	if err != nil {
 		f.t.Fatal(err)
@@ -109,7 +111,7 @@ func (f *billFixture) as(role string) context.Context {
 func (f *billFixture) openShift(ctx context.Context) uuid.UUID {
 	f.t.Helper()
 	var id uuid.UUID
-	if err := f.pool.QueryRow(context.Background(), `INSERT INTO shifts (cashier_user_id) VALUES ($1) RETURNING id`, auth.ActorFrom(ctx).User.ID).Scan(&id); err != nil {
+	if err := f.pool.QueryRow(dbtest.Ctx(), `INSERT INTO shifts (cashier_user_id) VALUES ($1) RETURNING id`, auth.ActorFrom(ctx).User.ID).Scan(&id); err != nil {
 		f.t.Fatalf("open shift: %v", err)
 	}
 	return id
@@ -367,7 +369,7 @@ func TestCounterSaleCreatesPaidTakeaway(t *testing.T) {
 		t.Fatalf("invoice subtotal=%d total=%d lines=%d payments=%d buyer=%q", inv.SubtotalPaisa, inv.TotalPaisa, len(inv.Lines), len(inv.Payments), inv.BuyerName)
 	}
 	var typ, status string
-	if err := f.pool.QueryRow(context.Background(), `SELECT type, status FROM orders WHERE client_id = $1 AND id = $2`, ocid, inv.OrderId).Scan(&typ, &status); err != nil {
+	if err := f.pool.QueryRow(dbtest.Ctx(), `SELECT type, status FROM orders WHERE client_id = $1 AND id = $2`, ocid, inv.OrderId).Scan(&typ, &status); err != nil {
 		t.Fatalf("order: %v", err)
 	}
 	if typ != "TAKEAWAY" || status != "BILLED" {
@@ -384,7 +386,7 @@ func TestCounterSaleCreatesPaidTakeaway(t *testing.T) {
 	var closed bool
 	if err := dbxTx(f.pool, func(q *sqlc.Queries) error {
 		var e error
-		closed, e = orders.CloseIfDone(context.Background(), q, uuid.MustParse(inv.OrderId))
+		closed, e = orders.CloseIfDone(dbtest.Ctx(), q, uuid.MustParse(inv.OrderId))
 		return e
 	}); err != nil || !closed {
 		t.Fatalf("close after READY: closed=%v err=%v", closed, err)
@@ -398,7 +400,7 @@ func TestCounterSaleCreatesPaidTakeaway(t *testing.T) {
 }
 
 func dbxTx(pool *pgxpool.Pool, fn func(q *sqlc.Queries) error) error {
-	return dbx.WithTx(context.Background(), pool, sqlc.New(pool), fn)
+	return dbx.WithTx(dbtest.Ctx(), pool, sqlc.New(pool), fn)
 }
 
 func TestCounterSaleBadLineRejectsWholeSale(t *testing.T) {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"connectrpc.com/connect"
 
 	restaurantv1 "github.com/oneaccord/restro/api/gen/restaurant/v1"
@@ -34,7 +36,7 @@ func ownerCtx(t *testing.T, ctx context.Context, svc *auth.Service) context.Cont
 func strp(s string) *string { return &s }
 
 func TestStaffMemberHasPasswordAndPhone(t *testing.T) {
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	svc, q := newTestService(t)
 	seedOwnerActor(t, ctx, svc, q)
 	octx := ownerCtx(t, ctx, svc)

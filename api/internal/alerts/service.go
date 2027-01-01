@@ -34,9 +34,9 @@ func NewService(pool *pgxpool.Pool, hub *realtime.Hub, log *zap.Logger) *Service
 	return &Service{pool: pool, q: sqlc.New(pool), hub: hub, log: log}
 }
 
-func (s *Service) emit(ev realtime.Event) {
+func (s *Service) emit(ctx context.Context, ev realtime.Event) {
 	if s.hub != nil {
-		s.hub.Broadcast(ev)
+		s.hub.Broadcast(ctx, ev)
 	}
 }
 
@@ -320,7 +320,7 @@ func (s *Service) ResolveAlerts(ctx context.Context, req *restaurantv1.ResolveAl
 		return nil, err
 	}
 	for _, a := range done {
-		s.emit(realtime.Event{Type: EventAlertUpdated, ID: a.ID.String(), Version: a.Version})
+		s.emit(ctx, realtime.Event{Type: EventAlertUpdated, ID: a.ID.String(), Version: a.Version})
 	}
 	alerts, err := s.toProtos(ctx, done)
 	if err != nil {
@@ -467,7 +467,7 @@ func (s *Service) UpdateAlertConfig(ctx context.Context, req *restaurantv1.Updat
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "settings.updated", ID: "alerts"})
+	s.emit(ctx, realtime.Event{Type: "settings.updated", ID: "alerts"})
 	return toConfigProto(saved), nil
 }
 

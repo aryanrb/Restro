@@ -1,12 +1,13 @@
 package auth_test
 
 import (
-	"context"
 	"errors"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/oneaccord/restro/api/internal/dbtest"
 
 	"github.com/google/uuid"
 
@@ -32,7 +33,7 @@ type lockoutFixture struct {
 
 func newLockoutFixture(t *testing.T) *lockoutFixture {
 	t.Helper()
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	svc, q := newTestService(t)
 	clock := &fakeClock{t: time.Now().Truncate(time.Second)}
 	auth.SetNow(svc, clock.now)
@@ -45,7 +46,7 @@ func newLockoutFixture(t *testing.T) *lockoutFixture {
 }
 
 func (f *lockoutFixture) approve(pin string) error {
-	_, err := f.svc.VerifyManagerApproval(context.Background(), auth.ManagerApproval{ManagerUserID: f.mgrID.String(), Pin: pin})
+	_, err := f.svc.VerifyManagerApproval(dbtest.Ctx(), auth.ManagerApproval{ManagerUserID: f.mgrID.String(), Pin: pin})
 	return err
 }
 
@@ -60,7 +61,7 @@ func (f *lockoutFixture) lockOut(t *testing.T) {
 
 func (f *lockoutFixture) user(t *testing.T) sqlc.User {
 	t.Helper()
-	u, err := f.q.GetUserByID(context.Background(), f.mgrID)
+	u, err := f.q.GetUserByID(dbtest.Ctx(), f.mgrID)
 	if err != nil {
 		t.Fatalf("get user: %v", err)
 	}
@@ -117,7 +118,7 @@ func TestPinLockoutProgressive(t *testing.T) {
 // The lock is shared with PIN login, which reports the remaining wait too, and
 // expiry lets the user log in with the right PIN.
 func TestPinLockoutSharedWithLoginAndExpires(t *testing.T) {
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	f := newLockoutFixture(t)
 	device, _, err := f.svc.EnrollDevice(ctx, f.owner, "Counter PC")
 	if err != nil {
@@ -152,7 +153,7 @@ func TestPinSuccessResetsEscalation(t *testing.T) {
 
 // An owner's reset unlocks immediately and clears the escalation.
 func TestResetPinUnlocksAndResetsEscalation(t *testing.T) {
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	f := newLockoutFixture(t)
 	f.lockOut(t)
 	f.clock.advance(2*time.Minute + time.Second)

@@ -21,6 +21,7 @@ import (
 	"github.com/oneaccord/restro/api/internal/audit/hook"
 	"github.com/oneaccord/restro/api/internal/connecterr"
 	"github.com/oneaccord/restro/api/internal/db/sqlc"
+	"github.com/oneaccord/restro/api/internal/tenant"
 )
 
 const (
@@ -122,7 +123,9 @@ func (s *Service) internal(where string, err error) *connecterr.Error {
 // session whose user has no membership at that restaurant is treated as logged
 // out. Operator sessions have no restaurant. A device cookie from another
 // restaurant than the session's is ignored.
+// The lookups run unscoped (the session/device decide the restaurant).
 func (s *Service) ResolveActor(ctx context.Context, sessionToken, deviceToken string) *Actor {
+	ctx = tenant.Unscoped(ctx)
 	a := &Actor{}
 	if deviceToken != "" {
 		if d, err := s.q.GetDeviceByTokenHash(ctx, hashToken(deviceToken)); err == nil {
@@ -166,9 +169,13 @@ func (s *Service) ResolveActor(ctx context.Context, sessionToken, deviceToken st
 
 // issueSession creates a session + a login audit row in one transaction and clears
 // any PIN-failure count. Returns the raw token (the handler sets the cookie).
-// The session belongs to the user's home restaurant (NULL for operators).
+// The session belongs to the user's home restaurant (NULL for operators), and
+// the writes act for it. Operator logins are not written to audit_log (a
+// restaurant's log); they are logged instead.
 func (s *Service) issueSession(ctx context.Context, u sqlc.User, deviceID pgtype.UUID) (string, *connecterr.Error) {
 	userID := u.ID
+	operator := !u.RestaurantID.Valid
+	ctx = userScope(ctx, u)
 	token, err := newToken()
 	if err != nil {
 		return "", s.internal("new token", err)
@@ -181,8 +188,8 @@ func (s *Service) issueSession(ctx context.Context, u sqlc.User, deviceID pgtype
 	q := s.q.WithTx(tx)
 
 	if _, err := q.CreateSession(ctx, sqlc.CreateSessionParams{
-		TokenHash: hashToken(token),
-		UserID:    userID,
+		TokenHash:    hashToken(token),
+		UserID:       userID,
 		DeviceID:     deviceID,
 		ExpiresAt:    time.Now().Add(sessionTTL),
 		RestaurantID: u.RestaurantID,
@@ -192,7 +199,9 @@ func (s *Service) issueSession(ctx context.Context, u sqlc.User, deviceID pgtype
 	if err := q.ResetPinFailures(ctx, userID); err != nil {
 		return "", s.internal("reset pin failures", err)
 	}
-	if err := hook.Insert(ctx, q, sqlc.InsertAuditParams{
+	if operator {
+		s.log.Info("operator login", zap.String("user", userID.String()))
+	} else if err := hook.Insert(ctx, q, sqlc.InsertAuditParams{
 		ActorUserID: puuid(userID), Action: "login", Entity: "user", EntityID: ptext(userID.String()), DeviceLabel: ptextOpt(DeviceLabel(ctx)),
 	}); err != nil {
 		return "", s.internal("audit login", err)
@@ -230,7 +239,9 @@ func (s *Service) PasswordLogin(ctx context.Context, identifier, password string
 	return u, token, nil
 }
 
+// findPasswordUser looks the identity up across restaurants (unscoped).
 func (s *Service) findPasswordUser(ctx context.Context, ident string) (sqlc.User, *connecterr.Error) {
+	ctx = tenant.Unscoped(ctx)
 	if strings.Contains(ident, "@") {
 		u, err := s.q.GetUserByEmail(ctx, NormaliseEmail(ident))
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -262,9 +273,10 @@ func (s *Service) findPasswordUser(ctx context.Context, ident string) (sqlc.User
 
 // PinLogin validates a staff PIN on an enrolled shared device and issues a session.
 func (s *Service) PinLogin(ctx context.Context, userID uuid.UUID, pin string, device *sqlc.Device) (sqlc.User, string, error) {
-	if device == nil || !device.Shared {
+	if device == nil || !device.Shared || !device.RestaurantID.Valid {
 		return sqlc.User{}, "", connecterr.DeviceNotShared()
 	}
+	ctx = tenant.WithRestaurant(ctx, device.RestaurantID.Bytes) // the device decides the restaurant
 	u, err := s.q.GetUserByID(ctx, userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sqlc.User{}, "", connecterr.InvalidCredentials()
@@ -361,6 +373,7 @@ func (s *Service) EnrollDevice(ctx context.Context, actor *Actor, label string) 
 	if !isPrivileged(actor.User.Role) {
 		return sqlc.Device{}, "", connecterr.NotAllowed("only owners and managers can enrol a device")
 	}
+	ctx = tenant.WithRestaurant(ctx, actor.restaurant())
 	token, err := newToken()
 	if err != nil {
 		return sqlc.Device{}, "", s.internal("new device token", err)
@@ -393,6 +406,8 @@ func (s *Service) Logout(ctx context.Context, actor *Actor) error {
 	if !actor.LoggedIn() {
 		return nil
 	}
+	operator := actor.User.Role == RoleOperator
+	ctx = actorScope(ctx, actor)
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return s.internal("begin", err)
@@ -401,6 +416,9 @@ func (s *Service) Logout(ctx context.Context, actor *Actor) error {
 	q := s.q.WithTx(tx)
 	if err := q.RevokeSession(ctx, hashToken(actor.Token)); err != nil {
 		return s.internal("revoke session", err)
+	}
+	if operator {
+		return tx.Commit(ctx)
 	}
 	if err := hook.Insert(ctx, q, sqlc.InsertAuditParams{
 		ActorUserID: puuid(actor.User.ID), Action: "logout", Entity: "user", EntityID: ptext(actor.User.ID.String()), DeviceLabel: ptextOpt(DeviceLabel(ctx)),
@@ -415,7 +433,7 @@ func (s *Service) SetLanguage(ctx context.Context, actor *Actor, language string
 	if !actor.LoggedIn() {
 		return sqlc.User{}, connecterr.Unauthenticated("login required")
 	}
-	u, err := s.q.SetUserLanguage(ctx, sqlc.SetUserLanguageParams{ID: actor.User.ID, Language: language})
+	u, err := s.q.SetUserLanguage(actorScope(ctx, actor), sqlc.SetUserLanguageParams{ID: actor.User.ID, Language: language})
 	if err != nil {
 		return sqlc.User{}, s.internal("set language", err)
 	}
@@ -430,7 +448,7 @@ func (s *Service) ListPinUsers(ctx context.Context, device *sqlc.Device) ([]sqlc
 	if !device.RestaurantID.Valid {
 		return nil, connecterr.DeviceNotShared()
 	}
-	users, err := s.q.ListActiveUsers(ctx, device.RestaurantID)
+	users, err := s.q.ListActiveUsers(tenant.WithRestaurant(ctx, device.RestaurantID.Bytes), device.RestaurantID)
 	if err != nil {
 		return nil, s.internal("list active users", err)
 	}
@@ -442,7 +460,7 @@ func (s *Service) ListStaff(ctx context.Context, actor *Actor) ([]sqlc.User, err
 	if !actor.LoggedIn() || !isPrivileged(actor.User.Role) {
 		return nil, connecterr.NotAllowed("only owners and managers can view staff")
 	}
-	staff, err := s.q.ListStaff(ctx)
+	staff, err := s.q.ListStaff(actorScope(ctx, actor))
 	if err != nil {
 		return nil, s.internal("list staff", err)
 	}
@@ -463,6 +481,7 @@ func (s *Service) SaveStaff(ctx context.Context, actor *Actor, in StaffInput) (s
 	if rid == uuid.Nil {
 		return sqlc.User{}, connecterr.NotAllowed("no restaurant")
 	}
+	ctx = tenant.WithRestaurant(ctx, rid)
 	editing := !in.isNew()
 	var existing sqlc.User
 	if editing {
@@ -591,6 +610,7 @@ func (s *Service) ResetPin(ctx context.Context, actor *Actor, userID uuid.UUID, 
 	if !pinRe.MatchString(pin) {
 		return connecterr.Invalid("pin", "PIN must be 4–6 digits")
 	}
+	ctx = actorScope(ctx, actor)
 	target, err := s.q.GetUserByID(ctx, userID)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !sameRestaurant(target.RestaurantID, actor.restaurant())) {
 		return connecterr.NotFound("staff not found")
@@ -661,10 +681,11 @@ func (s *Service) VerifyManagerApproval(ctx context.Context, a ManagerApproval) 
 // 021 folds the pre-existing deployment into), bypassing the actor/role checks.
 // Used by boot seeding and tests. No-op if that restaurant already has users.
 func (s *Service) SeedOwner(ctx context.Context, name, username, password, pin string) (created bool, err error) {
-	rest, err := s.q.FirstRestaurant(ctx)
+	rest, err := s.q.FirstRestaurant(tenant.Unscoped(ctx))
 	if err != nil {
 		return false, err
 	}
+	ctx = tenant.WithRestaurant(ctx, rest.ID)
 	n, err := s.q.CountRestaurantUsers(ctx, puuid(rest.ID))
 	if err != nil {
 		return false, err
@@ -690,4 +711,24 @@ func (s *Service) SeedOwner(ctx context.Context, name, username, password, pin s
 		return false, err
 	}
 	return true, nil
+}
+
+// userScope acts for u's home restaurant; operators (no restaurant) run unscoped.
+func userScope(ctx context.Context, u sqlc.User) context.Context {
+	if !u.RestaurantID.Valid {
+		return tenant.Unscoped(ctx)
+	}
+	return tenant.WithRestaurant(ctx, u.RestaurantID.Bytes)
+}
+
+// actorScope acts for the actor's restaurant; an operator (no restaurant) runs
+// unscoped, for their own user/session rows only.
+func actorScope(ctx context.Context, a *Actor) context.Context {
+	if rid := a.restaurant(); rid != uuid.Nil {
+		return tenant.WithRestaurant(ctx, rid)
+	}
+	if a.LoggedIn() && a.User.Role == RoleOperator {
+		return tenant.Unscoped(ctx)
+	}
+	return ctx
 }

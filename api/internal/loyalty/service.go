@@ -24,6 +24,7 @@ import (
 	"github.com/oneaccord/restro/api/internal/db/sqlc"
 	"github.com/oneaccord/restro/api/internal/dbx"
 	"github.com/oneaccord/restro/api/internal/realtime"
+	"github.com/oneaccord/restro/api/internal/tenant"
 )
 
 type Service struct {
@@ -38,13 +39,13 @@ func NewService(pool *pgxpool.Pool, hub *realtime.Hub, authSvc *auth.Service, lo
 	return &Service{pool: pool, q: sqlc.New(pool), hub: hub, auth: authSvc, log: log}
 }
 
-func (s *Service) emit(ids ...uuid.UUID) {
+func (s *Service) emit(ctx context.Context, ids ...uuid.UUID) {
 	if s.hub == nil {
 		return
 	}
 	for _, id := range ids {
 		if id != uuid.Nil {
-			s.hub.Broadcast(realtime.Event{Type: EventCustomerUpdated, ID: id.String()})
+			s.hub.Broadcast(ctx, realtime.Event{Type: EventCustomerUpdated, ID: id.String()})
 		}
 	}
 }
@@ -111,7 +112,7 @@ func (s *Service) FindMember(ctx context.Context, req *restaurantv1.FindMemberRe
 	if err != nil {
 		return nil, err
 	}
-	s.emit(synced...)
+	s.emit(ctx, synced...)
 	return out, nil
 }
 
@@ -186,7 +187,7 @@ func (s *Service) JoinLoyalty(ctx context.Context, req *restaurantv1.JoinLoyalty
 	if err != nil {
 		return nil, err
 	}
-	s.emit(id)
+	s.emit(ctx, id)
 	return out, nil
 }
 
@@ -255,7 +256,7 @@ func (s *Service) ListMembers(ctx context.Context, _ *restaurantv1.ListMembersRe
 	if err != nil {
 		return nil, err
 	}
-	s.emit(synced...)
+	s.emit(ctx, synced...)
 	return out, nil
 }
 
@@ -315,7 +316,7 @@ func (s *Service) GetMember(ctx context.Context, req *restaurantv1.GetMemberRequ
 	if err != nil {
 		return nil, err
 	}
-	s.emit(synced...)
+	s.emit(ctx, synced...)
 	return out, nil
 }
 
@@ -374,7 +375,7 @@ func (s *Service) AdjustStamps(ctx context.Context, req *restaurantv1.AdjustStam
 	if err != nil {
 		return nil, err
 	}
-	s.emit(append(synced, id)...)
+	s.emit(ctx, append(synced, id)...)
 	return out, nil
 }
 
@@ -417,7 +418,7 @@ func (s *Service) LeaveLoyalty(ctx context.Context, req *restaurantv1.LeaveLoyal
 	if err != nil {
 		return nil, err
 	}
-	s.emit(append(synced, id)...)
+	s.emit(ctx, append(synced, id)...)
 	return &restaurantv1.LeaveLoyaltyResponse{}, nil
 }
 
@@ -455,7 +456,7 @@ func (s *Service) NewCardLink(ctx context.Context, req *restaurantv1.NewCardLink
 	if err != nil {
 		return nil, err
 	}
-	s.emit(append(synced, id)...)
+	s.emit(ctx, append(synced, id)...)
 	return out, nil
 }
 
@@ -610,7 +611,7 @@ func (s *Service) GetLoyaltyReport(ctx context.Context, req *restaurantv1.Loyalt
 	if err != nil {
 		return nil, err
 	}
-	s.emit(synced...)
+	s.emit(ctx, synced...)
 	return out, nil
 }
 
@@ -621,6 +622,15 @@ func (s *Service) GetCardStatus(ctx context.Context, req *restaurantv1.GetCardSt
 	if token == "" {
 		return nil, errLinkInvalid()
 	}
+	// Card tokens are global: find the card's restaurant unscoped, then act for it.
+	owner, err := s.q.LoyaltyCustomerByToken(tenant.Unscoped(ctx), dbx.Text(token))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errLinkInvalid()
+	}
+	if err != nil {
+		return nil, connecterr.Internal(err)
+	}
+	ctx = tenant.WithRestaurant(ctx, owner.RestaurantID)
 	var out *restaurantv1.CardStatus
 	synced, err := s.tx(ctx, func(q *sqlc.Queries) error {
 		c, e := q.LoyaltyCustomerByToken(ctx, dbx.Text(token))
@@ -646,6 +656,6 @@ func (s *Service) GetCardStatus(ctx context.Context, req *restaurantv1.GetCardSt
 	if err != nil {
 		return nil, err
 	}
-	s.emit(synced...)
+	s.emit(ctx, synced...)
 	return out, nil
 }

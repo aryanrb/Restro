@@ -40,9 +40,9 @@ func NewService(pool *pgxpool.Pool, hub *realtime.Hub, authSvc *auth.Service, lo
 	return &Service{pool: pool, q: sqlc.New(pool), hub: hub, auth: authSvc, log: log}
 }
 
-func (s *Service) emit(ev realtime.Event) {
+func (s *Service) emit(ctx context.Context, ev realtime.Event) {
 	if s.hub != nil {
-		s.hub.Broadcast(ev)
+		s.hub.Broadcast(ctx, ev)
 	}
 }
 
@@ -314,7 +314,7 @@ func (s *Service) SaveInventoryItem(ctx context.Context, req *restaurantv1.SaveI
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "inventory.updated", ID: out.Id, Version: out.Version})
+	s.emit(ctx, realtime.Event{Type: "inventory.updated", ID: out.Id, Version: out.Version})
 	return out, nil
 }
 
@@ -372,7 +372,7 @@ func (s *Service) SetTracked(ctx context.Context, req *restaurantv1.SetTrackedRe
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "inventory.updated", ID: out.Id, Version: out.Version})
+	s.emit(ctx, realtime.Event{Type: "inventory.updated", ID: out.Id, Version: out.Version})
 	return out, nil
 }
 

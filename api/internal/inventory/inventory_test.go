@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"github.com/google/uuid"
 
 	restaurantv1 "github.com/oneaccord/restro/api/gen/restaurant/v1"
@@ -139,10 +141,10 @@ func TestTrackingOnNeedsOpeningCount(t *testing.T) {
 
 func TestStockLedgerIsImmutable(t *testing.T) {
 	f := newFixture(t)
-	if _, err := f.pool.Exec(context.Background(), `UPDATE stock_movements SET quantity_milli = 0`); err == nil {
+	if _, err := f.pool.Exec(dbtest.Ctx(), `UPDATE stock_movements SET quantity_milli = 0`); err == nil {
 		t.Fatal("stock movements were updated")
 	}
-	if _, err := f.pool.Exec(context.Background(), `DELETE FROM stock_movements`); err == nil {
+	if _, err := f.pool.Exec(dbtest.Ctx(), `DELETE FROM stock_movements`); err == nil {
 		t.Fatal("stock movements were deleted")
 	}
 }

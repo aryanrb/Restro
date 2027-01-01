@@ -27,7 +27,7 @@ import (
 // Menu: restaurant and table name, whether ordering is on, and the public menu.
 // Readable while ordering is off (view-only menu).
 func (s *Service) Menu(ctx context.Context, code string) (*restaurantv1.GuestMenu, error) {
-	t, err := tableByCode(ctx, s.q, code)
+	ctx, t, err := s.enter(ctx, code)
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +46,7 @@ func (s *Service) Menu(ctx context.Context, code string) (*restaurantv1.GuestMen
 // (table, request_id). client is the caller's address for the per-client limit
 // ("" = unknown).
 func (s *Service) SubmitOrder(ctx context.Context, req *restaurantv1.SubmitGuestOrderRequest, client string) (*restaurantv1.GuestRequestView, error) {
-	t, err := tableByCode(ctx, s.q, req.GetTableCode())
+	ctx, t, err := s.enter(ctx, req.GetTableCode())
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +91,7 @@ func (s *Service) SubmitOrder(ctx context.Context, req *restaurantv1.SubmitGuest
 		if pending >= MaxPending {
 			return failed(restaurantv1.ErrorReason_ERROR_REASON_TOO_MANY_PENDING, "", "this table already has orders waiting for staff")
 		}
-		if e := s.limit("order", t.ID, client, OrdersPerMinute, ClientOrdersPerMinute); e != nil {
+		if e := s.limit("order", t, client, OrdersPerMinute, ClientOrdersPerMinute); e != nil {
 			return e
 		}
 		r, e := q.CreateGuestRequest(ctx, sqlc.CreateGuestRequestParams{TableID: t.ID, Kind: kindOrder, RequestID: requestID, Lines: encodeLines(lines)})
@@ -114,7 +114,7 @@ func (s *Service) SubmitOrder(ctx context.Context, req *restaurantv1.SubmitGuest
 		return nil, err
 	}
 	if created != nil {
-		s.emit(requestEvents(*created)...)
+		s.emit(ctx, requestEvents(*created)...)
 	}
 	return out, nil
 }
@@ -160,7 +160,7 @@ func (s *Service) priceGuestLine(ctx context.Context, in *restaurantv1.GuestLine
 // Call opens a Call waiter / Ask for bill alert, or returns the one already open.
 // Ask for bill also flags the table's open orders (bill_requested_at).
 func (s *Service) Call(ctx context.Context, req *restaurantv1.CallStaffRequest, client string) (*restaurantv1.GuestRequestView, error) {
-	t, err := tableByCode(ctx, s.q, req.GetTableCode())
+	ctx, t, err := s.enter(ctx, req.GetTableCode())
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +180,7 @@ func (s *Service) Call(ctx context.Context, req *restaurantv1.CallStaffRequest, 
 	default:
 		return nil, connecterr.Invalid("kind", "CALL_WAITER or BILL")
 	}
-	if err := s.limit("call", t.ID, client, CallsPerMinute, ClientCallsPerMinute); err != nil {
+	if err := s.limit("call", t, client, CallsPerMinute, ClientCallsPerMinute); err != nil {
 		return nil, err
 	}
 	var out *restaurantv1.GuestRequestView
@@ -214,14 +214,14 @@ func (s *Service) Call(ctx context.Context, req *restaurantv1.CallStaffRequest, 
 	if err != nil {
 		return nil, err
 	}
-	s.emit(events...)
+	s.emit(ctx, events...)
 	return out, nil
 }
 
 // Status: the table's open orders (sent lines, voids left out) with the running
 // total as the bill will show it, and this table's guest requests.
 func (s *Service) Status(ctx context.Context, code string) (*restaurantv1.GuestStatus, error) {
-	t, err := tableByCode(ctx, s.q, code)
+	ctx, t, err := s.enter(ctx, code)
 	if err != nil {
 		return nil, err
 	}

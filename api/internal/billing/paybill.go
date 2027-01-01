@@ -245,12 +245,12 @@ func (s *Service) IssueBill(ctx context.Context, req *restaurantv1.IssueBillRequ
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "order.updated", ID: out.OrderId})
+	s.emit(ctx, realtime.Event{Type: "order.updated", ID: out.OrderId})
 	if freedTable != "" {
-		s.emit(realtime.Event{Type: "table.updated", ID: freedTable})
+		s.emit(ctx, realtime.Event{Type: "table.updated", ID: freedTable})
 	}
-	s.emit(realtime.Event{Type: "invoice.issued", ID: out.Id})
-	s.emitCustomers(customers)
+	s.emit(ctx, realtime.Event{Type: "invoice.issued", ID: out.Id})
+	s.emitCustomers(ctx, customers)
 	return out, nil
 }
 
@@ -362,10 +362,10 @@ func (s *Service) CounterSale(ctx context.Context, req *restaurantv1.CounterSale
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "ticket.created", ID: out.OrderId})
-	s.emit(realtime.Event{Type: "order.updated", ID: out.OrderId, Version: orderVersion})
-	s.emit(realtime.Event{Type: "invoice.issued", ID: out.Id})
-	s.emitCustomers(customers)
+	s.emit(ctx, realtime.Event{Type: "ticket.created", ID: out.OrderId})
+	s.emit(ctx, realtime.Event{Type: "order.updated", ID: out.OrderId, Version: orderVersion})
+	s.emit(ctx, realtime.Event{Type: "invoice.issued", ID: out.Id})
+	s.emitCustomers(ctx, customers)
 	return out, nil
 }
 
@@ -446,8 +446,8 @@ func validBsDate(s string) bool {
 const methodOnAccount = "ON_ACCOUNT"
 
 // emitCustomers pokes customer.updated for each account a bill changed.
-func (s *Service) emitCustomers(ids []string) {
+func (s *Service) emitCustomers(ctx context.Context, ids []string) {
 	for _, id := range ids {
-		s.emit(realtime.Event{Type: credit.EventCustomerUpdated, ID: id})
+		s.emit(ctx, realtime.Event{Type: credit.EventCustomerUpdated, ID: id})
 	}
 }

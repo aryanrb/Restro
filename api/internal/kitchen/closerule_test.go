@@ -5,6 +5,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -22,7 +24,7 @@ func newKitchenTest(t *testing.T) (*Service, *pgxpool.Pool, context.Context) {
 	if url == "" {
 		t.Skip("set TEST_DATABASE_URL to run kitchen integration tests")
 	}
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pool, err := db.New(ctx, url)
 	if err != nil {
 		t.Fatalf("db.New: %v", err)
@@ -31,7 +33,7 @@ func newKitchenTest(t *testing.T) (*Service, *pgxpool.Pool, context.Context) {
 	if err := db.RunMigrations(ctx, pool); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `TRUNCATE payments, cbms_outbox, invoice_lines, order_item_modifiers, order_items,
+	if _, err := dbtest.Admin().Exec(ctx, `TRUNCATE payments, cbms_outbox, invoice_lines, order_item_modifiers, order_items,
 		invoices, orders, processed_commands, audit_log, sessions, devices, users RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}

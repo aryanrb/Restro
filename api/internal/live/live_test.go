@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -108,7 +110,7 @@ func newFixture(t *testing.T) *fixture {
 	if url == "" {
 		t.Skip("set TEST_DATABASE_URL to run live integration tests")
 	}
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pool, err := db.New(ctx, url)
 	if err != nil {
 		t.Fatalf("db.New: %v", err)
@@ -118,7 +120,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatalf("migrate: %v", err)
 	}
 	f := &fixture{t: t, ctx: ctx, pool: pool, svc: NewService(pool, zap.NewNop()), authSvc: auth.NewService(pool, zap.NewNop())}
-	f.exec(`TRUNCATE users, sessions, devices, audit_log, processed_commands, orders, order_items, order_item_modifiers,
+	dbtest.MustExec(f.t, `TRUNCATE users, sessions, devices, audit_log, processed_commands, orders, order_items, order_item_modifiers,
 		invoices, invoice_lines, invoice_prints, invoice_counters, payments, cbms_outbox, shifts, shift_adjustments,
 		repayments, customers, menu_items, menu_categories, stations, dining_tables, areas RESTART IDENTITY CASCADE`)
 	f.exec(`UPDATE settings SET kds_yellow_minutes = 10, kds_red_minutes = 20`)
@@ -368,7 +370,7 @@ func TestLiveOrderCard(t *testing.T) {
 // is not an alert recipient sees neither.
 func TestLiveAlertsOpenAndExceptionAlertID(t *testing.T) {
 	f := newFixture(t)
-	f.exec(`TRUNCATE alerts CASCADE`)
+	dbtest.MustExec(f.t, `TRUNCATE alerts CASCADE`)
 	owner, _ := f.as(auth.RoleOwner, "Ram")
 	var voidAudit int64
 	if err := f.pool.QueryRow(f.ctx, `SELECT id FROM audit_log WHERE action = 'order.void'`).Scan(&voidAudit); err != nil {

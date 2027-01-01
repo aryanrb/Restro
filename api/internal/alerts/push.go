@@ -139,7 +139,9 @@ func SendQueuedPushes(ctx context.Context) {
 	p.wg.Add(1)
 	go func() {
 		defer p.wg.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		// Outlives the request, but keeps its restaurant scope (the pushes are rows
+		// of that restaurant).
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		defer cancel()
 		for _, id := range ids {
 			if err := p.deliver(ctx, id); err != nil {

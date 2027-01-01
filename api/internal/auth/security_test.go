@@ -7,17 +7,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"github.com/google/uuid"
 
 	restaurantv1 "github.com/oneaccord/restro/api/gen/restaurant/v1"
 	"github.com/oneaccord/restro/api/internal/auth"
 	"github.com/oneaccord/restro/api/internal/connecterr"
 	"github.com/oneaccord/restro/api/internal/db/sqlc"
+	"github.com/oneaccord/restro/api/internal/tenant"
 )
 
 func actorFor(t *testing.T, ctx context.Context, q *sqlc.Queries, id uuid.UUID) *auth.Actor {
 	t.Helper()
-	u, err := q.GetUserByID(ctx, id)
+	u, err := q.GetUserByID(tenant.Unscoped(ctx), id) // any restaurant's user
 	if err != nil {
 		t.Fatalf("get user: %v", err)
 	}
@@ -26,7 +29,7 @@ func actorFor(t *testing.T, ctx context.Context, q *sqlc.Queries, id uuid.UUID) 
 
 // Wrong approval PINs share the PIN-login failure counter and lock the approver.
 func TestManagerApprovalLockout(t *testing.T) {
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	svc, q := newTestService(t)
 	owner := seedOwnerActor(t, ctx, svc, q)
 	mgr, err := svc.SaveStaff(ctx, owner, auth.StaffInput{Name: "Sita", Role: auth.RoleManager, Active: true, Username: "sita", Password: "managerpass", Pin: "2222"})
@@ -73,7 +76,7 @@ func TestManagerApprovalLockout(t *testing.T) {
 
 // Failed PIN logins also count against approvals (same counter, both ways).
 func TestPinLoginFailuresLockApproval(t *testing.T) {
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	svc, q := newTestService(t)
 	owner := seedOwnerActor(t, ctx, svc, q)
 	device, _, err := svc.EnrollDevice(ctx, owner, "Counter PC")
@@ -88,7 +91,7 @@ func TestPinLoginFailuresLockApproval(t *testing.T) {
 }
 
 func TestResetPinRules(t *testing.T) {
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	svc, q := newTestService(t)
 	owner := seedOwnerActor(t, ctx, svc, q)
 
@@ -146,7 +149,7 @@ func TestResetPinRules(t *testing.T) {
 
 // Parallel wrong guesses must not get more than pinLockAfter (5) PIN checks.
 func TestManagerApprovalLockoutConcurrent(t *testing.T) {
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	svc, q := newTestService(t)
 	owner := seedOwnerActor(t, ctx, svc, q)
 

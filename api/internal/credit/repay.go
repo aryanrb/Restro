@@ -116,9 +116,9 @@ func (s *Service) Repay(ctx context.Context, req *restaurantv1.RepayRequest) (*r
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: EventCustomerUpdated, ID: out.CustomerId})
-	s.emit(realtime.Event{Type: "shift.updated", ID: out.ShiftId})
-	s.emitMembers(members)
+	s.emit(ctx, realtime.Event{Type: EventCustomerUpdated, ID: out.CustomerId})
+	s.emit(ctx, realtime.Event{Type: "shift.updated", ID: out.ShiftId})
+	s.emitMembers(ctx, members)
 	return out, nil
 }
 
@@ -190,19 +190,19 @@ func (s *Service) VoidRepayment(ctx context.Context, req *restaurantv1.VoidRepay
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: EventCustomerUpdated, ID: out.CustomerId})
-	s.emit(realtime.Event{Type: "shift.updated", ID: out.ShiftId})
+	s.emit(ctx, realtime.Event{Type: EventCustomerUpdated, ID: out.CustomerId})
+	s.emit(ctx, realtime.Event{Type: "shift.updated", ID: out.ShiftId})
 	if adjustedShift != "" {
-		s.emit(realtime.Event{Type: "shift.updated", ID: adjustedShift})
+		s.emit(ctx, realtime.Event{Type: "shift.updated", ID: adjustedShift})
 	}
-	s.emitMembers(members)
+	s.emitMembers(ctx, members)
 	return out, nil
 }
 
 // emitMembers pokes customer.updated for members whose pending stamps changed.
-func (s *Service) emitMembers(ids []uuid.UUID) {
+func (s *Service) emitMembers(ctx context.Context, ids []uuid.UUID) {
 	for _, id := range ids {
-		s.emit(realtime.Event{Type: EventCustomerUpdated, ID: id.String()})
+		s.emit(ctx, realtime.Event{Type: EventCustomerUpdated, ID: id.String()})
 	}
 }
 

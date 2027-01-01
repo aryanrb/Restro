@@ -6,6 +6,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -23,7 +25,7 @@ func TestKitchenRPCsRequireKitchenRole(t *testing.T) {
 	if url == "" {
 		t.Skip("set TEST_DATABASE_URL to run kitchen integration tests")
 	}
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pool, err := db.New(ctx, url)
 	if err != nil {
 		t.Fatalf("db.New: %v", err)
@@ -32,7 +34,7 @@ func TestKitchenRPCsRequireKitchenRole(t *testing.T) {
 	if err := db.RunMigrations(ctx, pool); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if _, err := pool.Exec(ctx, "TRUNCATE users, sessions, devices, audit_log RESTART IDENTITY CASCADE"); err != nil {
+	if _, err := dbtest.Admin().Exec(ctx, "TRUNCATE users, sessions, devices, audit_log RESTART IDENTITY CASCADE"); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	q := sqlc.New(pool)

@@ -67,12 +67,12 @@ func NewService(pool *pgxpool.Pool, hub *realtime.Hub, log *zap.Logger) *Service
 	return &Service{pool: pool, q: sqlc.New(pool), hub: hub, log: log, now: time.Now}
 }
 
-func (s *Service) emit(evs ...realtime.Event) {
+func (s *Service) emit(ctx context.Context, evs ...realtime.Event) {
 	if s.hub == nil {
 		return
 	}
 	for _, ev := range evs {
-		s.hub.Broadcast(ev)
+		s.hub.Broadcast(ctx, ev)
 	}
 }
 

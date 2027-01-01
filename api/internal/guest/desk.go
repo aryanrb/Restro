@@ -171,8 +171,8 @@ func (s *Service) Accept(ctx context.Context, req *restaurantv1.AcceptGuestOrder
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "ticket.created", ID: order.Id}, realtime.Event{Type: "order.updated", ID: order.Id, Version: order.Version})
-	s.emit(requestEvents(handled)...)
+	s.emit(ctx, realtime.Event{Type: "ticket.created", ID: order.Id}, realtime.Event{Type: "order.updated", ID: order.Id, Version: order.Version})
+	s.emit(ctx, requestEvents(handled)...)
 	return order, nil
 }
 
@@ -256,7 +256,7 @@ func (s *Service) Reject(ctx context.Context, req *restaurantv1.RejectGuestOrder
 	if err != nil {
 		return nil, err
 	}
-	s.emit(requestEvents(handled)...)
+	s.emit(ctx, requestEvents(handled)...)
 	return &restaurantv1.RejectGuestOrderResponse{}, nil
 }
 
@@ -297,7 +297,7 @@ func (s *Service) Resolve(ctx context.Context, req *restaurantv1.ResolveGuestAle
 	if err != nil {
 		return nil, err
 	}
-	s.emit(events...)
+	s.emit(ctx, events...)
 	return &restaurantv1.ResolveGuestAlertResponse{}, nil
 }
 
@@ -336,7 +336,7 @@ func (s *Service) SetEnabled(ctx context.Context, req *restaurantv1.SetGuestOrde
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "settings.updated"})
+	s.emit(ctx, realtime.Event{Type: "settings.updated"})
 	return &restaurantv1.SetGuestOrderingEnabledResponse{}, nil
 }
 
@@ -365,7 +365,7 @@ func (s *Service) SetTableOrdering(ctx context.Context, req *restaurantv1.SetTab
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: EventStatus, ID: id.String()})
+	s.emit(ctx, realtime.Event{Type: EventStatus, ID: id.String()})
 	return &restaurantv1.SetTableGuestOrderingResponse{}, nil
 }
 
@@ -398,7 +398,7 @@ func (s *Service) NewCode(ctx context.Context, req *restaurantv1.NewGuestCodeReq
 		return nil, err
 	}
 	// Open guest pages on the old code refetch, get TABLE_CODE_INVALID, and their socket closes.
-	s.emit(realtime.Event{Type: EventStatus, ID: id.String()})
+	s.emit(ctx, realtime.Event{Type: EventStatus, ID: id.String()})
 	return out, nil
 }
 

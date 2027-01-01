@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -12,12 +14,14 @@ import (
 	restaurantv1 "github.com/oneaccord/restro/api/gen/restaurant/v1"
 	"github.com/oneaccord/restro/api/internal/auth"
 	"github.com/oneaccord/restro/api/internal/db/sqlc"
+	"github.com/oneaccord/restro/api/internal/tenant"
 )
 
 // newRestaurant creates a second (or third...) restaurant with its organisation.
 // Restaurants are never truncated by fixtures, so the name is made unique.
 func newRestaurant(t *testing.T, ctx context.Context, q *sqlc.Queries, name string) sqlc.Restaurant {
 	t.Helper()
+	ctx = tenant.Unscoped(ctx) // creating a restaurant is a cross-restaurant act
 	org, err := q.CreateOrganisation(ctx, name+" org")
 	if err != nil {
 		t.Fatalf("create org: %v", err)
@@ -41,6 +45,7 @@ func mkUser(t *testing.T, ctx context.Context, q *sqlc.Queries, restaurantID uui
 	var rid pgtype.UUID
 	if restaurantID != uuid.Nil {
 		rid = pgtype.UUID{Bytes: restaurantID, Valid: true}
+		ctx = tenant.WithRestaurant(ctx, restaurantID)
 	}
 	u, err := q.CreateUser(ctx, sqlc.CreateUserParams{
 		Name: role + " " + username, Role: role,
@@ -67,7 +72,7 @@ func defaultRestaurant(t *testing.T, ctx context.Context, q *sqlc.Queries) sqlc.
 // The pre-existing single-restaurant data becomes the oldest restaurant: it is
 // never paused by the trial, and every user of it has a membership with their role.
 func TestExistingDataFoldsIntoDefaultRestaurant(t *testing.T) {
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	svc, q := newTestService(t)
 	r := defaultRestaurant(t, ctx, q)
 	if !r.EmailVerified || r.TrialEndsAt.Before(time.Now().AddDate(50, 0, 0)) || r.Paused {
@@ -98,7 +103,7 @@ func TestExistingDataFoldsIntoDefaultRestaurant(t *testing.T) {
 }
 
 func TestPasswordLoginByEmailCaseInsensitive(t *testing.T) {
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	svc, q := newTestService(t)
 	b := newRestaurant(t, ctx, q, "Email Cafe")
 	mkUser(t, ctx, q, b.ID, auth.RoleOwner, "", "owner@x.com", "secret123")
@@ -123,7 +128,7 @@ func TestPasswordLoginByEmailCaseInsensitive(t *testing.T) {
 }
 
 func TestUsernameUniquePerRestaurant(t *testing.T) {
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	svc, q := newTestService(t)
 	owner := seedOwnerActor(t, ctx, svc, q)
 	b := newRestaurant(t, ctx, q, "Ram Cafe")
@@ -141,7 +146,7 @@ func TestUsernameUniquePerRestaurant(t *testing.T) {
 }
 
 func TestUsernameLoginUsesDeviceRestaurant(t *testing.T) {
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	svc, q := newTestService(t)
 	a := defaultRestaurant(t, ctx, q)
 	b := newRestaurant(t, ctx, q, "Device Cafe")
@@ -173,7 +178,7 @@ func TestUsernameLoginUsesDeviceRestaurant(t *testing.T) {
 }
 
 func TestOperatorHasNoRestaurant(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenant.Unscoped(dbtest.Ctx())
 	_, q := newTestService(t)
 	a := defaultRestaurant(t, ctx, q)
 	ph, _ := auth.HashSecret("operator1")

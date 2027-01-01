@@ -6,6 +6,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -61,7 +63,7 @@ func newFixture(t *testing.T) *fixture {
 	if url == "" {
 		t.Skip("set TEST_DATABASE_URL to run inventory integration tests")
 	}
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pool, err := db.New(ctx, url)
 	if err != nil {
 		t.Fatalf("db.New: %v", err)
@@ -70,7 +72,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := db.RunMigrations(ctx, pool); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `TRUNCATE users, sessions, devices, audit_log, processed_commands,
+	if _, err := dbtest.Admin().Exec(ctx, `TRUNCATE users, sessions, devices, audit_log, processed_commands,
 		orders, order_items, order_item_modifiers, invoices, invoice_lines, payments, cbms_outbox, shifts,
 		menu_items, menu_categories, stations, dining_tables, areas, modifier_groups,
 		inventory_items, stock_movements, waste_entries, count_lists, stock_counts, stock_count_lines
@@ -149,7 +151,7 @@ func rl(id string, qty int64) *restaurantv1.RecipeLine {
 // session, resolved through the auth interceptor exactly as a request would be.
 func (f *fixture) user(name, role, pin string) (context.Context, uuid.UUID) {
 	f.t.Helper()
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pw, ph := hashed(f.t, "secret123"), hashed(f.t, pin)
 	username := "u-" + uuid.NewString()[:8]
 	u, err := f.q.CreateUser(ctx, sqlc.CreateUserParams{RestaurantID: dbx.FirstRestaurantID(ctx, f.q),
@@ -242,7 +244,7 @@ func (f *fixture) movementsOfType(id string, typ restaurantv1.StockMovementType)
 
 func (f *fixture) auditActions() []string {
 	f.t.Helper()
-	rows, err := f.pool.Query(context.Background(), `SELECT action FROM audit_log ORDER BY id`)
+	rows, err := f.pool.Query(dbtest.Ctx(), `SELECT action FROM audit_log ORDER BY id`)
 	f.must(err)
 	defer rows.Close()
 	var out []string
@@ -265,7 +267,7 @@ func (f *fixture) lastAudit() auditRow {
 	var r auditRow
 	var reason *string
 	var approver, actor *uuid.UUID
-	f.must(f.pool.QueryRow(context.Background(), `SELECT action, reason, approver_user_id, actor_user_id FROM audit_log ORDER BY id DESC LIMIT 1`).Scan(&r.action, &reason, &approver, &actor))
+	f.must(f.pool.QueryRow(dbtest.Ctx(), `SELECT action, reason, approver_user_id, actor_user_id FROM audit_log ORDER BY id DESC LIMIT 1`).Scan(&r.action, &reason, &approver, &actor))
 	if reason != nil {
 		r.reason = *reason
 	}
@@ -315,7 +317,7 @@ func (f *fixture) send(ctx context.Context, ocid string, lines ...*restaurantv1.
 
 func (f *fixture) setLineStatus(itemID, status string) {
 	f.t.Helper()
-	if _, err := f.pool.Exec(context.Background(), `UPDATE order_items SET status = $2 WHERE id = $1`, itemID, status); err != nil {
+	if _, err := f.pool.Exec(dbtest.Ctx(), `UPDATE order_items SET status = $2 WHERE id = $1`, itemID, status); err != nil {
 		f.t.Fatal(err)
 	}
 }

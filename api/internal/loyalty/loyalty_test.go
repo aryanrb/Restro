@@ -6,6 +6,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -48,7 +50,7 @@ func newFixture(t *testing.T) *fixture {
 	if url == "" {
 		t.Skip("set TEST_DATABASE_URL to run loyalty integration tests")
 	}
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pool, err := db.New(ctx, url)
 	if err != nil {
 		t.Fatalf("db.New: %v", err)
@@ -57,7 +59,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := db.RunMigrations(ctx, pool); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `TRUNCATE loyalty_entries, alerts, repayments, repayment_counters, customers, shift_adjustments, payments, cbms_outbox,
+	if _, err := dbtest.Admin().Exec(ctx, `TRUNCATE loyalty_entries, alerts, repayments, repayment_counters, customers, shift_adjustments, payments, cbms_outbox,
 		invoice_prints, invoice_lines, order_item_modifiers, order_items, invoices, invoice_counters, orders, shifts,
 		processed_commands, audit_log, sessions, devices, modifier_groups, menu_items, menu_categories, stations, users RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
@@ -106,7 +108,7 @@ func newFixture(t *testing.T) *fixture {
 
 func (f *fixture) user(name, role, pin, phone string) (context.Context, uuid.UUID) {
 	f.t.Helper()
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	hash, _ := auth.HashSecret("secret123")
 	pinHash, _ := auth.HashSecret(pin)
 	username := "u-" + uuid.NewString()[:8]
@@ -268,7 +270,7 @@ func TestRedeemIsPreVatDiscount(t *testing.T) {
 		t.Fatalf("after redeem: card=%v snapshot=%v", c, inv.LoyaltySnapshot)
 	}
 	var n int
-	if err := f.pool.QueryRow(context.Background(), `SELECT count(*) FROM audit_log WHERE action = 'LOYALTY_REDEEMED'`).Scan(&n); err != nil || n != 1 {
+	if err := f.pool.QueryRow(dbtest.Ctx(), `SELECT count(*) FROM audit_log WHERE action = 'LOYALTY_REDEEMED'`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("LOYALTY_REDEEMED audit rows = %d (%v)", n, err)
 	}
 	// One reward per bill: none left.
@@ -368,7 +370,7 @@ func TestOwnNumberBlocked(t *testing.T) {
 		t.Fatalf("manager bill stamps after = %d, want 1", inv.LoyaltySnapshot.GetStampsAfter())
 	}
 	var n int
-	if err := f.pool.QueryRow(context.Background(), `SELECT count(*) FROM alerts WHERE rule = 'LOYALTY_STAFF_NUMBER'`).Scan(&n); err != nil || n != 1 {
+	if err := f.pool.QueryRow(dbtest.Ctx(), `SELECT count(*) FROM alerts WHERE rule = 'LOYALTY_STAFF_NUMBER'`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("LOYALTY_STAFF_NUMBER alerts = %d (%v)", n, err)
 	}
 }

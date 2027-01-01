@@ -412,9 +412,9 @@ func (s *Service) RecordPurchase(ctx context.Context, req *restaurantv1.RecordPu
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: EventPurchaseRecorded, ID: out.Id}, realtime.Event{Type: EventSupplierUpdated, ID: out.SupplierId})
+	s.emit(ctx, realtime.Event{Type: EventPurchaseRecorded, ID: out.Id}, realtime.Event{Type: EventSupplierUpdated, ID: out.SupplierId})
 	if tillShift != "" {
-		s.emit(realtime.Event{Type: "shift.updated", ID: tillShift})
+		s.emit(ctx, realtime.Event{Type: "shift.updated", ID: tillShift})
 	}
 	return out, nil
 }
@@ -480,7 +480,7 @@ func (s *Service) VoidPurchase(ctx context.Context, req *restaurantv1.VoidPurcha
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: EventPurchaseRecorded, ID: out.Id}, realtime.Event{Type: EventSupplierUpdated, ID: out.SupplierId})
+	s.emit(ctx, realtime.Event{Type: EventPurchaseRecorded, ID: out.Id}, realtime.Event{Type: EventSupplierUpdated, ID: out.SupplierId})
 	return out, nil
 }
 
@@ -670,12 +670,12 @@ func (s *Service) ReturnPurchase(ctx context.Context, req *restaurantv1.ReturnPu
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: EventPurchaseRecorded, ID: purchaseID.String()})
+	s.emit(ctx, realtime.Event{Type: EventPurchaseRecorded, ID: purchaseID.String()})
 	if supplierID != uuid.Nil {
-		s.emit(realtime.Event{Type: EventSupplierUpdated, ID: supplierID.String()})
+		s.emit(ctx, realtime.Event{Type: EventSupplierUpdated, ID: supplierID.String()})
 	}
 	if refundShift != "" {
-		s.emit(realtime.Event{Type: "shift.updated", ID: refundShift})
+		s.emit(ctx, realtime.Event{Type: "shift.updated", ID: refundShift})
 	}
 	return out, nil
 }

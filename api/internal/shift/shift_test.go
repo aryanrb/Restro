@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -35,7 +37,7 @@ func newFixture(t *testing.T) *fixture {
 	if url == "" {
 		t.Skip("set TEST_DATABASE_URL to run shift integration tests")
 	}
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pool, err := db.New(ctx, url)
 	if err != nil {
 		t.Fatalf("db.New: %v", err)
@@ -44,7 +46,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := db.RunMigrations(ctx, pool); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `TRUNCATE shift_adjustments, payments, cbms_outbox, invoice_lines, order_item_modifiers, order_items,
+	if _, err := dbtest.Admin().Exec(ctx, `TRUNCATE shift_adjustments, payments, cbms_outbox, invoice_lines, order_item_modifiers, order_items,
 		invoices, invoice_counters, orders, shifts, processed_commands, audit_log, sessions, devices, users RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
@@ -54,7 +56,7 @@ func newFixture(t *testing.T) *fixture {
 // as creates a user with the role and name and returns a logged-in context.
 func (f *fixture) as(role, name string) context.Context {
 	f.t.Helper()
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	hash, err := auth.HashSecret("secret123")
 	if err != nil {
 		f.t.Fatal(err)
@@ -86,7 +88,7 @@ func userID(ctx context.Context) uuid.UUID { return auth.ActorFrom(ctx).User.ID 
 
 func (f *fixture) exec(sql string, args ...any) {
 	f.t.Helper()
-	if _, err := f.pool.Exec(context.Background(), sql, args...); err != nil {
+	if _, err := f.pool.Exec(dbtest.Ctx(), sql, args...); err != nil {
 		f.t.Fatalf("exec %q: %v", sql, err)
 	}
 }
@@ -98,7 +100,7 @@ func (f *fixture) invoice(mode string, total int64, by uuid.UUID) uuid.UUID {
 	f.t.Helper()
 	invNo++
 	var id uuid.UUID
-	if err := f.pool.QueryRow(context.Background(), `INSERT INTO invoices (fiscal_year, number, mode, bs_date, bs_year, bs_month, bs_day,
+	if err := f.pool.QueryRow(dbtest.Ctx(), `INSERT INTO invoices (fiscal_year, number, mode, bs_date, bs_year, bs_month, bs_day,
 		subtotal_paisa, discount_paisa, service_charge_paisa, taxable_paisa, vat_paisa, total_paisa, created_by_user_id)
 		VALUES ('2083.084', $1, $2, '2083.08.10', 2083, 8, 10, $3, 0, 0, $3, 0, $3, $4) RETURNING id`,
 		invNo, mode, total, by).Scan(&id); err != nil {
@@ -334,7 +336,7 @@ func TestRecordCancelAdjustments(t *testing.T) {
 
 	// The manager has no open shift: the cancel can't be counted back anywhere.
 	f.cancel(inv, userID(m), time.Now().Add(time.Second))
-	err := shift.RecordCancelAdjustments(context.Background(), q, inv)
+	err := shift.RecordCancelAdjustments(dbtest.Ctx(), q, inv)
 	var ce *connecterr.Error
 	if !errors.As(err, &ce) || ce.Reason != restaurantv1.ErrorReason_ERROR_REASON_SHIFT_NOT_OPEN {
 		t.Fatalf("err = %v, want SHIFT_NOT_OPEN", err)
@@ -344,12 +346,12 @@ func TestRecordCancelAdjustments(t *testing.T) {
 	shM := f.open(m, 0, "")
 	f.exec(`UPDATE invoices SET cancelled_at = now() + interval '2 seconds' WHERE id = $1`, inv)
 	for i := 0; i < 2; i++ {
-		if err := shift.RecordCancelAdjustments(context.Background(), q, inv); err != nil {
+		if err := shift.RecordCancelAdjustments(dbtest.Ctx(), q, inv); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var n int
-	if err := f.pool.QueryRow(context.Background(), `SELECT count(*) FROM shift_adjustments WHERE shift_id = $1`, shM.GetId()).Scan(&n); err != nil || n != 1 {
+	if err := f.pool.QueryRow(dbtest.Ctx(), `SELECT count(*) FROM shift_adjustments WHERE shift_id = $1`, shM.GetId()).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("adjustments in manager shift = %d (%v), want 1", n, err)
 	}
 }

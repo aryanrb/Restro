@@ -6,6 +6,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -40,7 +42,7 @@ func newFixture(t *testing.T) *fixture {
 	if url == "" {
 		t.Skip("set TEST_DATABASE_URL to run orders integration tests")
 	}
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pool, err := db.New(ctx, url)
 	if err != nil {
 		t.Fatalf("db.New: %v", err)
@@ -49,7 +51,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := db.RunMigrations(ctx, pool); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `TRUNCATE users, sessions, devices, audit_log, processed_commands,
+	if _, err := dbtest.Admin().Exec(ctx, `TRUNCATE users, sessions, devices, audit_log, processed_commands,
 		orders, order_items, order_item_modifiers, invoices, invoice_lines, payments, cbms_outbox, shifts,
 		menu_items, menu_categories, stations, dining_tables, areas RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
@@ -100,7 +102,7 @@ func newFixture(t *testing.T) *fixture {
 // role, resolved through the auth interceptor exactly as a request would be.
 func (f *fixture) as(role string) context.Context {
 	f.t.Helper()
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	username := "u-" + uuid.NewString()[:8]
 	if _, err := f.q.CreateUser(ctx, sqlc.CreateUserParams{RestaurantID: dbx.FirstRestaurantID(ctx, f.q),
 		Name: role, Role: role, Username: dbx.Text(username), PasswordHash: dbx.Text(f.pwHash), Language: "en", Active: true,
@@ -221,7 +223,7 @@ func TestOrderRPCsRequireOrderRole(t *testing.T) {
 	}
 
 	// Logged out stays Unauthenticated (no reason), not NOT_ALLOWED.
-	_, err := f.svc.ListOpenOrders(context.Background())
+	_, err := f.svc.ListOpenOrders(dbtest.Ctx())
 	var ae *connecterr.Error
 	if !errors.As(err, &ae) || ae.Code != connect.CodeUnauthenticated {
 		t.Fatalf("logged out: got %v, want Unauthenticated", err)
@@ -278,7 +280,7 @@ func TestCommandsRejectNonOpenOrder(t *testing.T) {
 			wantReason(t, err, restaurantv1.ErrorReason_ERROR_REASON_ORDER_CLOSED)
 
 			// Nothing else changed on the order.
-			it, gerr := f.q.GetOrderItem(context.Background(), uuid.MustParse(itemID))
+			it, gerr := f.q.GetOrderItem(dbtest.Ctx(), uuid.MustParse(itemID))
 			if gerr != nil {
 				t.Fatalf("get item: %v", gerr)
 			}
@@ -331,7 +333,7 @@ func TestVoidItemRefusesInvoicedItem(t *testing.T) {
 	ocid, itemID, ver := f.openOrder(ctx, f.tableA)
 
 	// Split bill: the line is on an issued invoice while the order stays OPEN.
-	inv, err := f.q.CreateInvoice(context.Background(), sqlc.CreateInvoiceParams{
+	inv, err := f.q.CreateInvoice(dbtest.Ctx(), sqlc.CreateInvoiceParams{
 		FiscalYear: "2083/84", Number: 1, Mode: "ESTIMATE", BsDate: "2083.08.10", BsYear: 2083, BsMonth: 8, BsDay: 10,
 		SubtotalPaisa: 25000, TaxablePaisa: 25000, TotalPaisa: 25000,
 	})
@@ -347,7 +349,7 @@ func TestVoidItemRefusesInvoicedItem(t *testing.T) {
 	if ae.Field != "item_id" {
 		t.Fatalf("field = %q, want item_id", ae.Field)
 	}
-	it, err := f.q.GetOrderItem(context.Background(), uuid.MustParse(itemID))
+	it, err := f.q.GetOrderItem(dbtest.Ctx(), uuid.MustParse(itemID))
 	if err != nil {
 		t.Fatalf("get item: %v", err)
 	}

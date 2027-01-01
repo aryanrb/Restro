@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -41,7 +43,7 @@ func newFixture(t *testing.T) *fixture {
 	if url == "" {
 		t.Skip("set TEST_DATABASE_URL to run guest integration tests")
 	}
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pool, err := db.New(ctx, url)
 	if err != nil {
 		t.Fatalf("db.New: %v", err)
@@ -50,7 +52,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := db.RunMigrations(ctx, pool); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `TRUNCATE guest_requests, users, sessions, devices, audit_log, processed_commands,
+	if _, err := dbtest.Admin().Exec(ctx, `TRUNCATE guest_requests, users, sessions, devices, audit_log, processed_commands,
 		orders, order_items, order_item_modifiers, modifier_groups, modifiers, menu_items, menu_categories, stations,
 		dining_tables, areas RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
@@ -112,7 +114,7 @@ func (f *fixture) codeOf(tableID uuid.UUID) string {
 
 func (f *fixture) user(role string) context.Context {
 	f.t.Helper()
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	hash, err := auth.HashSecret("secret123")
 	must(f.t, err)
 	username := "u-" + uuid.NewString()[:8]
@@ -151,7 +153,7 @@ func wantReason(t *testing.T, err error, want restaurantv1.ErrorReason) {
 }
 
 func (f *fixture) submit(lines ...*restaurantv1.GuestLineInput) (*restaurantv1.GuestRequestView, error) {
-	return f.svc.SubmitOrder(context.Background(), &restaurantv1.SubmitGuestOrderRequest{
+	return f.svc.SubmitOrder(dbtest.Ctx(), &restaurantv1.SubmitGuestOrderRequest{
 		TableCode: f.code, RequestId: uuid.NewString(), Lines: lines,
 	}, "")
 }
@@ -164,7 +166,7 @@ func momoLine(f *fixture, qty int32) *restaurantv1.GuestLineInput {
 // a switched-off table are refused, and at most 3 orders wait per table.
 func TestSubmitPricesOnServer(t *testing.T) {
 	f := newFixture(t)
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	large := f.large.String()
 	req := &restaurantv1.SubmitGuestOrderRequest{TableCode: f.code, RequestId: uuid.NewString(), Lines: []*restaurantv1.GuestLineInput{
 		{MenuItemId: f.pizza.String(), VariantId: &large, ModifierIds: []string{f.cheese.String()}, Quantity: 2, Note: "no onion"},
@@ -219,7 +221,7 @@ func TestSubmitPricesOnServer(t *testing.T) {
 // sent to the kitchen; only one of two concurrent accepts wins; base_version guards.
 func TestAcceptAddsToOrderFirstWins(t *testing.T) {
 	f := newFixture(t)
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	v, err := f.submit(momoLine(f, 3), &restaurantv1.GuestLineInput{MenuItemId: f.momo.String(), Quantity: 1, Note: "spicy"})
 	must(t, err)
 
@@ -286,7 +288,7 @@ func TestAcceptAddsToOrderFirstWins(t *testing.T) {
 
 func TestReject(t *testing.T) {
 	f := newFixture(t)
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	v, err := f.submit(momoLine(f, 1))
 	must(t, err)
 	_, err = f.svc.Reject(f.waiter, &restaurantv1.RejectGuestOrderRequest{RequestId: v.Id, Reason: "  "})
@@ -312,7 +314,7 @@ func TestReject(t *testing.T) {
 // flags the open order until Done.
 func TestCallDedupeAndBillRequest(t *testing.T) {
 	f := newFixture(t)
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	call := func(kind restaurantv1.GuestRequestKind) *restaurantv1.GuestRequestView {
 		t.Helper()
 		v, err := f.svc.Call(ctx, &restaurantv1.CallStaffRequest{TableCode: f.code, Kind: kind}, "")
@@ -352,7 +354,7 @@ func TestCallDedupeAndBillRequest(t *testing.T) {
 
 func TestNewCodeInvalidatesOld(t *testing.T) {
 	f := newFixture(t)
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	_, err := f.svc.Menu(ctx, f.code)
 	must(t, err)
 	_, err = f.svc.NewCode(f.waiter, &restaurantv1.NewGuestCodeRequest{TableId: f.tableID.String()})

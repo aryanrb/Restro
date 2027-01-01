@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -39,7 +41,7 @@ func newFixture(t *testing.T) *fixture {
 	if url == "" {
 		t.Skip("set TEST_DATABASE_URL to run reservations integration tests")
 	}
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	pool, err := db.New(ctx, url)
 	if err != nil {
 		t.Fatalf("db.New: %v", err)
@@ -48,7 +50,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := db.RunMigrations(ctx, pool); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `TRUNCATE reservations, customers, order_item_modifiers, order_items, orders,
+	if _, err := dbtest.Admin().Exec(ctx, `TRUNCATE reservations, customers, order_item_modifiers, order_items, orders,
 		processed_commands, audit_log, sessions, devices, dining_tables, areas, users RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
@@ -84,7 +86,7 @@ func newFixture(t *testing.T) *fixture {
 
 func (f *fixture) user(name, role string) (context.Context, uuid.UUID) {
 	f.t.Helper()
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	hash, err := auth.HashSecret("secret123")
 	if err != nil {
 		f.t.Fatal(err)
@@ -150,7 +152,7 @@ func expectReason(t *testing.T, err error, want restaurantv1.ErrorReason) {
 
 func TestCreateAndOverlap(t *testing.T) {
 	f := newFixture(t)
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	at := time.Now().Add(3 * time.Hour).Truncate(time.Minute)
 
 	req := &restaurantv1.CreateReservationRequest{
@@ -230,7 +232,7 @@ func TestCreateAndOverlap(t *testing.T) {
 
 func TestSeatCreatesOrder(t *testing.T) {
 	f := newFixture(t)
-	ctx := context.Background()
+	ctx := dbtest.Ctx()
 	r := f.mustBook(f.waiter, "Ram", time.Now().Add(30*time.Minute), f.t1)
 
 	cmd := uuid.NewString()
@@ -312,7 +314,7 @@ func TestCancelNoShowRestore(t *testing.T) {
 	if _, err := f.svc.MarkNoShow(f.waiter, &restaurantv1.MarkNoShowRequest{Id: past.Id}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.pool.Exec(context.Background(), `UPDATE reservations SET no_show_at = now() - interval '2 days' WHERE id = $1`, past.Id); err != nil {
+	if _, err := f.pool.Exec(dbtest.Ctx(), `UPDATE reservations SET no_show_at = now() - interval '2 days' WHERE id = $1`, past.Id); err != nil {
 		t.Fatal(err)
 	}
 	_, err = f.svc.RestoreReservation(f.waiter, &restaurantv1.RestoreReservationRequest{Id: past.Id})

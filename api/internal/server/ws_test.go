@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oneaccord/restro/api/internal/dbtest"
+
 	"github.com/coder/websocket"
 	"go.uber.org/zap"
 
@@ -26,7 +28,7 @@ func TestWebSocketRejectsUnauthenticated(t *testing.T) {
 	srv := httptest.NewServer(server.New(server.Deps{Cfg: &config.Config{Env: "dev"}, Log: zap.NewNop(), Hub: hub}))
 	defer srv.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(dbtest.Ctx(), 5*time.Second)
 	defer cancel()
 	_, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/api/ws", nil)
 	if err == nil {
@@ -44,7 +46,7 @@ func TestWebSocketAcceptsSession(t *testing.T) {
 	if url == "" {
 		t.Skip("set TEST_DATABASE_URL to run the websocket auth test")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(dbtest.Ctx(), 10*time.Second)
 	defer cancel()
 	pool, err := db.New(ctx, url)
 	if err != nil {
@@ -54,7 +56,7 @@ func TestWebSocketAcceptsSession(t *testing.T) {
 	if err := db.RunMigrations(ctx, pool); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `TRUNCATE users, sessions, devices, audit_log RESTART IDENTITY CASCADE`); err != nil {
+	if _, err := dbtest.Admin().Exec(ctx, `TRUNCATE users, sessions, devices, audit_log RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	authSvc := auth.NewService(pool, zap.NewNop())
@@ -97,7 +99,7 @@ func TestWebSocketAcceptsSession(t *testing.T) {
 				}
 			}()
 			for {
-				hub.Broadcast(realtime.Event{Type: "menu.updated"})
+				hub.Broadcast(dbtest.Ctx(), realtime.Event{Type: "menu.updated"})
 				select {
 				case data := <-got:
 					var m map[string]any

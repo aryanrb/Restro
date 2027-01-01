@@ -220,7 +220,7 @@ func (s *Service) LogWaste(ctx context.Context, req *restaurantv1.LogWasteReques
 	if err != nil {
 		return nil, err
 	}
-	s.emit(realtime.Event{Type: "waste.logged", ID: out.Id})
+	s.emit(ctx, realtime.Event{Type: "waste.logged", ID: out.Id})
 	return out, nil
 }
 
