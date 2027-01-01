@@ -1,0 +1,306 @@
+# Multi-tenancy and Self-Signup Backend — Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** One shared `restro-api` deployment serves many restaurants, each isolated by `restaurant_id` and Postgres row-level security, plus the four signup services (Account, Subscription, Setup, Console) the web app already calls in demo mode.
+
+**Architecture:** Every per-restaurant row gets a `restaurant_id` whose column default is read from a per-connection setting (`app.restaurant_id`), so existing INSERTs need no change. The pool stamps that setting from the request context on every connection acquire; RLS policies filter every tenant table by it. The app runs as a non-owner role (`SET ROLE restro_app` after connect), so policies apply even with the owner's credentials. Auth lookups, public guest/loyalty lookups, background jobs and the Restro console run "unscoped" through an explicit context flag.
+
+**Tech Stack:** Go 1.x, ConnectRPC, pgx v5.13 / pgxpool, sqlc, Tern migrations (embedded), buf + protovalidate, Postgres 16. Web: Next 16 + TanStack Query (restaurant-management repo).
+
+**Spec:** `restaurant-management/docs/superpowers/specs/2026-11-30-signup-and-free-trial-design.md` (GitHub: BsalRbh/POS, `docs/superpowers/specs/`). Contract drafts: `restaurant-management/docs/handoff/proto/{account,subscription,setup,console}.proto`. Behavioural reference for every signup RPC: the web app's fake backend, `restaurant-management/web/src/lib/api/mock/mock-{account,subscription,setup,console}-api.ts` and `web/src/lib/subscription/state.ts` — the Go services must behave the same.
+
+Builds on Aryan's unmerged Stage 4 chunk 1 (`origin/backend-alignment` @ 2793a3a: organisations / restaurants / restaurant_staff) and his Stage 4 plan (`docs/superpowers/plans/2026-11-25-stage-4-multi-tenancy-plan.md` on that branch). Where the signup spec (newer, approved) differs, the spec wins. After Task 1 that branch is no longer needed.
+
+---
+
+## Progress (update this block in the same commit as each task)
+
+Resume rule: a task is done only when its box is ticked here **and** its commit is on `feat/multi-tenancy`. Start at the first unticked task. Tasks 5–8 may run in parallel once Task 4 is ticked.
+
+- [ ] Task 1 — Tenancy foundation (orgs, restaurants, memberships, email identity)
+- [ ] Task 2 — `restaurant_id` on every per-restaurant table
+- [ ] Task 3 — Request scoping + row-level security + realtime/background scoping
+- [ ] Task 4 — Contracts and schema for the four signup services (skeletons)
+- [ ] Task 5 — SubscriptionService + pause enforcement
+- [ ] Task 6 — AccountService (signup, verify, reset, Google)
+- [ ] Task 7 — SetupService (checklist)
+- [ ] Task 8 — ConsoleService (Restro operators)
+- [ ] Task 9 — Web app: real adapters, switch signup on in real mode, real-server e2e
+- [ ] Task 10 — Ops and docs (CLAUDE.md header, .env.example, handoff, deploy notes)
+
+Decisions taken while executing go in **Rulings log** at the bottom of this file, one line each: `Task N: Ruling: <what> — <why> — <cost if wrong>`.
+
+---
+
+## Global Constraints
+
+- Repo rules (`restro-api/CLAUDE.md`): handler → service → sqlc; only sqlc runs SQL; audit rows in the same tx as the change; **never edit a merged migration** (add new ones, next free number is 021); every new env var goes in `api/.env.example`; tests run with `go test -p 1 ./...`.
+- Tests use a local Postgres only (`TEST_DATABASE_URL`, e.g. Docker `postgres://postgres:postgres@localhost:5433/restro_test?sslmode=disable`). **Never** point tests at the Neon URL in `api/.env`.
+- Times: trial `30 days`, grace `7 days` (`GRACE_DAYS = 7`), unverified email works `3 days` then PAUSED, resend after `60 s`, at most `5` codes per hour per email, codes are `6` digits, password minimum `8` characters, mobile pattern `^9[78][0-9]{8}$`, confirmed payment adds `365 days` from `max(now, paidUntil)`, trial extension adds 7 or 30 days from `max(now, trialEndsAt)`, a mobile may start one trial per `12 months`.
+- Subscription state rules (copy exactly from `web/src/lib/subscription/state.ts`): manual pause → PAUSED; unverified and `now > verifyBy` → PAUSED; `end = paidUntil ?? trialEndsAt`; `now < end` → ACTIVE if paidUntil else TRIAL; `now < end + 7d` → GRACE (graceEndsAt set); else PAUSED.
+- PAUSED blocks **new orders and bills only** (server error `SUBSCRIPTION_PAUSED`); reads, settings, kitchen status changes, reports and the subscription/payment RPCs keep working (spec §5.3).
+- Emails are lowercased and trimmed everywhere they are stored or looked up. Email is one global identity; usernames are unique **within a restaurant** (spec §5.1 "Staff logins").
+- IRD: invoice numbers stay gapless and per restaurant, per fiscal year, per mode. The `invoices_immutable` trigger must also protect `restaurant_id`.
+- Enum additions (common.proto): `ROLE_OPERATOR = 6`; `ERROR_REASON_ALREADY_USED_TRIAL = 42`, `ERROR_REASON_SUBSCRIPTION_PAUSED = 43`, `ERROR_REASON_TOO_SOON = 44`, `ERROR_REASON_TOO_MANY = 45`.
+- New env vars: `DB_APP_ROLE` (default `restro_app`), `MAIL_FROM`, `SMTP_URL` (empty → log-only mailer), `GOOGLE_CLIENT_ID` (empty → Google RPCs return `failed_precondition`), `SEED_OPERATOR_EMAIL`, `SEED_OPERATOR_PASSWORD`, `SIGNUP_ENABLED` (default `true`).
+
+## Review Focus
+
+- A request whose context carries no restaurant (plumbing bug, new code path) must see **zero** tenant rows and be unable to insert, never all rows. → Task 3 test `TestNoTenantSeesNothing`.
+- Two restaurants billing in the same fiscal year each get their own gapless sequence starting at 1, including under concurrent IssueBill. → Task 2 test `TestInvoiceNumbersPerRestaurant`.
+- Realtime: an event from restaurant A must never reach a socket of restaurant B (staff ws and guest ws). → Task 3 test `TestHubScopesEventsByRestaurant`.
+- Signup with `" Owner@Example.COM "` then login with `owner@example.com` works; a second signup with either spelling is `ALREADY_USED_TRIAL`. → Task 6 test `TestSignupEmailNormalised`.
+- A paused restaurant's kitchen can still bump items and the owner can still read reports and report a payment; only order/bill mutations fail. → Task 5 test `TestPausedBlocksOnlyOrdersAndBills`.
+
+---
+
+## File Structure
+
+New packages under `api/internal/`:
+- `tenant/` — context helpers and the pool hook (`WithRestaurant`, `RestaurantID`, `Unscoped`, `IsUnscoped`, `PrepareConn`). One responsibility: which restaurant a DB connection acts for.
+- `tenancy/` — creating a restaurant with all its per-restaurant rows (`CreateRestaurant`), listing restaurants for background jobs.
+- `subscription/` — `StateAt` (pure), SubscriptionService, pause interceptor.
+- `account/` — AccountService, verification codes, trial claims.
+- `mail/` — `Sender` interface, `LogSender`, `SMTPSender`.
+- `googleauth/` — `Verifier` interface for Google ID tokens.
+- `setup/` — SetupService (checklist).
+- `console/` — ConsoleService.
+
+Migrations: `021_tenancy.sql` (Task 1), `022_restaurant_id.sql` (Task 2), `023_rls.sql` (Task 3), `024_signup.sql` (Task 4). Queries: `db/queries/{tenancy,subscription,account,setup,console}.sql`.
+
+Protos: copy the four drafts into `proto/restaurant/v1/` (Task 4), edit `common.proto`, `auth.proto` (Session gains `restaurant_id`, `restaurant_name`).
+
+---
+
+### Task 1: Tenancy foundation
+
+**Files:**
+- Create: `api/db/migrations/021_tenancy.sql`, `api/db/queries/tenancy.sql`
+- Modify: `api/db/queries/users.sql`, `api/db/queries/auth.sql`, `api/internal/auth/{context.go,service.go,handler.go,middleware.go}`, `proto/restaurant/v1/{common.proto,auth.proto}`, `cmd/api/main.go` (SeedOwner)
+- Test: `api/internal/auth/tenancy_test.go`
+
+**Interfaces:**
+- Produces: tables `organisations(id uuid pk, name, created_at)`, `restaurants(id uuid pk, organisation_id fk, name, created_at, trial_ends_at timestamptz not null, paid_until timestamptz null, paused bool not null default false, founding bool not null default false, email_verified bool not null default true, verify_by timestamptz null, price_npr bigint not null default 12000, mobile text not null default '', city text not null default '', printer_tested bool, cash_only bool, no_pan bool, checklist_dismissed bool — all default false)`, `restaurant_staff(user_id, restaurant_id, role, created_at, pk(user_id, restaurant_id))`.
+- `users`: `email text null` with unique index on `lower(email)` where not null; `restaurant_id uuid null` (home restaurant; null only for OPERATOR, `CHECK ((role = 'OPERATOR') = (restaurant_id IS NULL))`); username unique on `(restaurant_id, username)` where username <> '' (drop `users_username_key`).
+- `sessions.restaurant_id uuid null`, `devices.restaurant_id uuid null` (null only for operator sessions).
+- `auth.Actor` gains `RestaurantID uuid.UUID` and `Restaurant *sqlc.Restaurant`; `Actor.User.Role` is set from the membership role at `ResolveActor`.
+- sqlc: `GetUserByEmail(ctx, email)`, `GetUsersByUsername(ctx, username) []User` (all restaurants), `GetStaffGrant`, `UpsertStaffGrant`, `CreateOrganisation`, `CreateRestaurant`, `GetRestaurant`, `FirstRestaurant`.
+- proto: `ROLE_OPERATOR = 6`, the four error reasons; `Session.restaurant_id = 3`, `Session.restaurant_name = 4`.
+
+- [ ] **Step 1: Write the failing tests** in `tenancy_test.go` using the existing fixture pattern (`db.New` → `RunMigrations` → TRUNCATE):
+
+```go
+func TestExistingDataFoldsIntoDefaultRestaurant(t *testing.T)   // after migrations: exactly 1 restaurant; every user has restaurant_id = it and a restaurant_staff row with its role
+func TestPasswordLoginByEmailCaseInsensitive(t *testing.T)      // user email "owner@x.com": PasswordLogin(" Owner@X.com ", pw) ok; Session.RestaurantId == that restaurant
+func TestUsernameUniquePerRestaurant(t *testing.T)              // "ram" in A and "ram" in B both insert; second "ram" in A → DUPLICATE
+func TestUsernameLoginUsesDeviceRestaurant(t *testing.T)        // "ram" in A and B; PasswordLogin("ram") with rm_device of B logs into B's ram; without device and 2 matches → UNAUTHENTICATED (no hint which)
+func TestOperatorHasNoRestaurant(t *testing.T)                 // inserting OPERATOR with restaurant_id → check violation; OWNER without → violation
+```
+
+- [ ] **Step 2: Run** `cd api && go test -p 1 ./internal/auth -run 'Tenancy|Email|PerRestaurant|DeviceRestaurant|Operator' -v` — Expected: FAIL (tables/columns missing).
+- [ ] **Step 3: Write `021_tenancy.sql`.** Port chunk 1 (`git show 2793a3a:api/db/migrations/015_tenancy_foundation.sql`) with these changes: number 021; the restaurants columns above; seed org + restaurant from `settings.name_en` (id=1), `trial_ends_at = now() + interval '100 years'` and `email_verified = true` for the pre-existing restaurant (it is a paying on-prem customer, never paused by the trial); users gain `email`/`restaurant_id` (backfilled) instead of `organisation_id`; username index per restaurant; sessions/devices backfilled; grants for every user; full `-- ---- create above / drop below ----` down section. `ALTER TYPE`/CHECK for role: add `'OPERATOR'` to the users role check if one exists.
+- [ ] **Step 4: Queries + auth.** `PasswordLogin(identifier, password)`: contains `@` → `GetUserByEmail(lower(trim))`; else `GetUsersByUsername` filtered to the rm_device's restaurant when a device cookie resolves, else only if exactly one match. `issueSession` stores `restaurant_id` (user's home restaurant; devices enrolled later inherit the session's restaurant). `ResolveActor` loads restaurant + grant; sets `actor.User.Role = grant.Role` (OPERATOR: role stays, restaurant nil). `EnrollDevice` stores the actor's restaurant. `SaveStaff` creates users in the actor's restaurant and upserts the grant in the same tx. `SeedOwner` attaches to `FirstRestaurant`. `GetSession` fills `restaurant_id`/`restaurant_name`. Update `proto`, run `buf generate` and `sqlc generate` (see Makefile targets).
+- [ ] **Step 5: Run** the Step 2 command, then the full suite `go test -p 1 ./...` — Expected: all PASS (existing fixtures keep working because the default restaurant exists after migration).
+- [ ] **Step 6: Commit** `feat(tenancy): organisations, restaurants, memberships; email login identity` (tick Task 1 in Progress in the same commit; credit Aryan's chunk 1 in the message).
+
+---
+
+### Task 2: `restaurant_id` on every per-restaurant table
+
+**Files:**
+- Create: `api/db/migrations/022_restaurant_id.sql`, `api/internal/tenancy/tenancy.go`, `api/internal/tenancy/tenancy_test.go`
+- Modify: every `api/db/queries/*.sql` that uses `ON CONFLICT` on a changed key (billing.sql invoice counter, credit.sql repayment counter, purchases.sql counters, analytics.sql dirty days, alerts.sql dedup/pushes, settings/alert/analytics/reservation/loyalty singletons' upserts); `api/internal/billing/issuebill_test.go` (new test)
+
+**Interfaces:**
+- Consumes: `restaurants` (Task 1).
+- Produces: SQL function `app_restaurant_id() RETURNS uuid` = `NULLIF(current_setting('app.restaurant_id', true), '')::uuid` (STABLE). Every table in class (a) of the backend map — all business tables, `audit_log`, `alerts`, `alert_pushes`, `analytics_days`, `analytics_dirty_days`, `calendar_events` (null = built-in, visible to all), `push_subscriptions`, the singletons (`settings`, `alert_config`, `analytics_settings`, `reservation_settings`, `loyalty_settings`) and counters (`invoice_counters`, `repayment_counters`, `purchase_counters`) — has `restaurant_id uuid NOT NULL DEFAULT app_restaurant_id() REFERENCES restaurants(id)` (calendar_events nullable), plus an index leading with it.
+- `tenancy.CreateRestaurant(ctx, q *sqlc.Queries, in tenancy.NewRestaurant) (sqlc.Restaurant, error)` with `NewRestaurant{OrganisationName, Name string; TrialEndsAt time.Time; EmailVerified bool; VerifyBy *time.Time; Mobile string}` — inserts org, restaurant, and that restaurant's singleton rows (settings `billing_mode = 'ESTIMATE'`, name_en = Name; alert_config; analytics_settings; reservation_settings; loyalty_settings) and counter rows, all in the caller's tx. Must run with `app.restaurant_id` set to the new id (it calls `set_config(..., true)` inside the tx).
+- `tenancy.ListRestaurantIDs(ctx, q) ([]uuid.UUID, error)` for background jobs.
+
+- [ ] **Step 1: Write the failing tests:**
+
+```go
+func TestCreateRestaurantSeedsItsRows(t *testing.T)          // new restaurant B: GetSettings (scoped to B) returns name B, ESTIMATE; alert/analytics/reservation/loyalty settings exist for B; A's settings unchanged
+func TestInvoiceNumbersPerRestaurant(t *testing.T)           // A and B each issue 3 bills concurrently (goroutines) in the same fiscal year: A gets 1..3, B gets 1..3, no gaps, no duplicates
+func TestSamePhoneAndSupplierInTwoRestaurants(t *testing.T)  // customer phone 98XXXXXXXX and supplier "Bhatbhateni" exist in both A and B; second in A → DUPLICATE
+func TestInvoiceRestaurantImmutable(t *testing.T)            // UPDATE invoices SET restaurant_id = B → trigger error
+```
+(Until Task 3 lands, tests set scope with a test helper `scoped(ctx, id)` that runs `set_config('app.restaurant_id', id, false)` on a dedicated conn; Task 3 replaces it with `tenant.WithRestaurant`.)
+
+- [ ] **Step 2: Run** `go test -p 1 ./internal/tenancy ./internal/billing -run 'CreateRestaurant|PerRestaurant|TwoRestaurants|Immutable' -v` — Expected: FAIL.
+- [ ] **Step 3: Write `022_restaurant_id.sql`.** For each table: add column nullable → backfill with the default restaurant (`SELECT id FROM restaurants ORDER BY created_at LIMIT 1`) → `SET NOT NULL` → `SET DEFAULT app_restaurant_id()` → FK + index. Disable/enable the immutable triggers around backfills of `invoices`, `invoice_lines`, `invoice_prints`, `stock_movements` (precedent: 007:46-52). Singletons: drop the `CHECK (id = 1)` / `CHECK (id)` and the PK on `id`, make `restaurant_id` the PK; **keep the `id` column** so existing `WHERE id = 1` queries still work (RLS leaves one row visible). Counters: PK becomes `(restaurant_id, <old key>)`. Re-create with a `restaurant_id` prefix every unique index listed in the backend map §4 (invoices `(restaurant_id, fiscal_year, mode, number)`, customers phone, repayments number, stock_counts number, alerts open/dedup, alert_pushes once, analytics_days/dirty_days PK, suppliers name, purchases number, supplier_payments number, `shifts_one_open_per_cashier` stays per user). Replace `invoices_immutable()` adding `restaurant_id` to the protected set. `analytics_mark_dirty(ts)` inserts `(restaurant_id, day)` using `app_restaurant_id()` and `ON CONFLICT (restaurant_id, day)`. Identity/serial numbers (`stock_movements.seq`, `loyalty_entries.seq`) stay global (ordering only, never shown as a per-restaurant number) — ledger a ruling if you find one shown to users.
+- [ ] **Step 4: Update queries** whose `ON CONFLICT` targets changed; `sqlc generate`; implement `tenancy` package.
+- [ ] **Step 5: Run** Step 2 command, then `go test -p 1 ./...` — Expected: all PASS.
+- [ ] **Step 6: Commit** `feat(tenancy): restaurant_id on every per-restaurant table, per-restaurant counters and unique keys`.
+
+---
+
+### Task 3: Request scoping, row-level security, realtime and background scoping
+
+**Files:**
+- Create: `api/internal/tenant/tenant.go`, `api/internal/tenant/tenant_test.go`, `api/db/migrations/023_rls.sql`, `api/internal/server/isolation_test.go`
+- Modify: `internal/db/db.go` (pool config), `internal/config/config.go` (`DB_APP_ROLE`), `internal/auth/middleware.go` + `service.go` (unscoped lookups, put restaurant into ctx), `internal/realtime/hub.go` + its 14 `Broadcast` call sites, `internal/guest/{public.go,ws.go}`, `internal/loyalty/service.go` (`GetCardStatus`), `internal/alerts/{summary.go,push.go}`, every test fixture that builds a ctx (use `tenant.WithRestaurant`)
+
+**Interfaces:**
+- Consumes: `app_restaurant_id()`, `tenancy.ListRestaurantIDs` (Task 2).
+- Produces:
+  - `tenant.WithRestaurant(ctx, id uuid.UUID) context.Context`, `tenant.RestaurantID(ctx) (uuid.UUID, bool)`, `tenant.Unscoped(ctx) context.Context`, `tenant.IsUnscoped(ctx) bool`.
+  - `tenant.PrepareConn(ctx, conn *pgx.Conn) (bool, error)` installed as `pgxpool.Config.PrepareConn` (BeforeAcquire is deprecated in v5.13): runs one `SELECT set_config('app.restaurant_id', $1, false), set_config('app.bypass', $2, false)` with the ctx's restaurant (or '') and `'on'`/`''`.
+  - `pgxpool.Config.AfterConnect` runs `SET ROLE <DB_APP_ROLE>` so the app is never the table owner.
+  - SQL `app_bypass() RETURNS bool` = `current_setting('app.bypass', true) = 'on'`.
+  - `realtime.Hub.Broadcast(ctx context.Context, ev Event)` — delivers only to clients registered with the ctx's restaurant; `Hub.Register(restaurantID, client)`.
+- Migration 023: `CREATE ROLE restro_app NOLOGIN` if missing; `GRANT restro_app TO CURRENT_USER`; grant SELECT/INSERT/UPDATE/DELETE on all tables and USAGE on all sequences in `public` plus default privileges for future tables; for every tenant table from Task 2: `ENABLE ROW LEVEL SECURITY` and one policy `tenant_isolation FOR ALL USING (app_bypass() OR restaurant_id = app_restaurant_id()) WITH CHECK (app_bypass() OR restaurant_id = app_restaurant_id())`; `calendar_events` SELECT policy also allows `restaurant_id IS NULL`. Auth tables (`users`, `sessions`, `devices`, `restaurant_staff`, `restaurants`, `organisations`, `processed_commands`) get the same policy keyed on their restaurant column (`restaurants.id`) so only unscoped code reads across restaurants.
+
+- [ ] **Step 1: Write the failing tests:**
+
+```go
+func TestNoTenantSeesNothing(t *testing.T)            // plain ctx (no WithRestaurant, not Unscoped): SELECT count(*) FROM orders, menu_items, invoices = 0 although rows exist; INSERT into menu_items fails (NOT NULL / policy)
+func TestRestaurantBSeesNoneOfA(t *testing.T)         // isolation_test: A creates menu, table, order, bill, customer; an OWNER of B logged in via the real interceptor calls ListMenu, ListOpen, ListInvoices, ListCustomers, live view, reports → all empty/zero
+func TestLoginAndSessionWorkAcrossRestaurants(t *testing.T) // owners of A and B both PasswordLogin and GetSession correctly (unscoped lookups work under RLS)
+func TestHubScopesEventsByRestaurant(t *testing.T)   // ws client of B receives nothing when A sends an order; A's client receives it; guest ws of A's table gets A's events only
+func TestSummaryTimerRunsPerRestaurant(t *testing.T) // two restaurants with open shifts: SendDueSummaries inserts one push row per restaurant, each with its own restaurant_id
+func TestGuestAndLoyaltyPublicLookups(t *testing.T)  // guest Menu by A's table code returns A's menu; loyalty card token of B returns B's status
+```
+
+- [ ] **Step 2: Run** `go test -p 1 ./internal/tenant ./internal/server ./internal/alerts ./internal/guest ./internal/loyalty -v` — Expected: FAIL.
+- [ ] **Step 3: Implement** `tenant` package and pool hooks. In the auth interceptor: run `ResolveActor` with `tenant.Unscoped(ctx)`, then pass `tenant.WithRestaurant(ctx, actor.RestaurantID)` to the handler (OPERATOR: `tenant.Unscoped`). Password/PIN login, device lookup, `checkPin`/`ReservePinAttempt`, `auditPinLocked`: unscoped for the lookup, scoped for writes that carry restaurant rows (audit). Public guest/loyalty: unscoped lookup by global code → then `WithRestaurant(table.RestaurantID)`. Guest rate limiter key gains the restaurant id. Background: `RunSummaryTimer` loops `tenancy.ListRestaurantIDs` (unscoped) and calls `SendDueSummaries(tenant.WithRestaurant(ctx, id))`; push goroutines capture the restaurant from the spawning ctx instead of `context.Background()`. Hub: clients registered under the connecting actor's restaurant (ws auth) or the guest table's restaurant.
+- [ ] **Step 4: Run** Step 2 command, then `go test -p 1 ./...` — Expected: all PASS. If any existing test fails with zero rows, its fixture is missing `tenant.WithRestaurant` — fix the fixture, not the policy.
+- [ ] **Step 5: Verify manually** with the local DB: start the API against `restro` on 5433, run the web real-server suite (`restaurant-management/web`, `pnpm test:live` or the command in `web/src/lib/api/real/live.e2e.test.ts` header) — Expected: 17/17 still pass.
+- [ ] **Step 6: Commit** `feat(tenancy): per-request restaurant scope, row-level security, scoped realtime and background jobs`.
+
+---
+
+### Task 4: Contracts and schema for the four signup services
+
+**Files:**
+- Create: `proto/restaurant/v1/{account,subscription,setup,console}.proto` (from the handoff drafts; remove the "PROPOSAL" header), `api/db/migrations/024_signup.sql`, `api/db/queries/{subscription,account,setup,console}.sql` (one placeholder query each so sqlc emits the files), `api/internal/{subscription,account,setup,console}/service.go` (every RPC returns `connect.CodeUnimplemented`), `api/internal/mail/mail.go`, `api/internal/googleauth/googleauth.go`
+- Modify: `internal/server/server.go` (mount the four handlers: Account on the **public** chain except VerifyEmail/ResendCode which need the actor — mount Account on the authed chain and let the interceptor pass anonymous requests, as it already never rejects), `internal/config/config.go`, `api/.env.example`
+
+**Interfaces:**
+- Produces tables (024): `payment_reports(id uuid pk, restaurant_id fk default app_restaurant_id(), amount_npr bigint, method text check in ('QR','BANK'), reference text, image bytea null, reported_at timestamptz default now(), status text check in ('PENDING','CONFIRMED','REJECTED') default 'PENDING', reason text default '', decided_by uuid null, decided_at timestamptz null)` with RLS policy as Task 3; `verification_codes(id uuid pk, email text, purpose text check in ('VERIFY','RESET'), code_hash text, expires_at timestamptz, attempts int default 0, used_at timestamptz null, created_at timestamptz default now())` index `(email, purpose, created_at desc)` — no RLS (global, unscoped access only); `trial_claims(kind text check in ('EMAIL','MOBILE','GOOGLE'), value text, restaurant_id uuid, claimed_at timestamptz default now(), primary key (kind, value, claimed_at))`; `restaurant_notes(id uuid pk, restaurant_id fk, at timestamptz default now(), by_name text, text text)`.
+- `mail.Sender` interface `Send(ctx, to, subject, body string) error`; `mail.LogSender` (logs, and in `RUNTIME_ENV=dev` keeps the last code per email for `mail.LastCode(email) string`); `mail.New(cfg) Sender` returns SMTP when `SMTP_URL` set.
+- `googleauth.Verifier` interface `Verify(ctx, idToken string) (googleauth.Identity{Sub, Email, Name string}, error)`; `googleauth.New(clientID)` returns nil when empty.
+- Dev-only route `GET /api/dev/last-code?email=` (mounted only when `RUNTIME_ENV=dev`) returning `mail.LastCode` — used by Task 9 e2e.
+- Service struct constructors: `subscription.New(pool, q)`, `account.New(pool, q, authSvc, mailer, google, cfg)`, `setup.New(pool, q)`, `console.New(pool, q, authSvc, mailer)`.
+
+- [ ] **Step 1: Write the failing test** `server/signup_mount_test.go`: `TestSignupServicesMounted` — a Connect client calls each of the 4 services' first RPC and gets `CodeUnimplemented` (not 404).
+- [ ] **Step 2: Run** `go test -p 1 ./internal/server -run SignupServicesMounted -v` — Expected: FAIL (404).
+- [ ] **Step 3: Implement** the files above; `buf generate`; `sqlc generate`.
+- [ ] **Step 4: Run** Step 2 then full suite — Expected: PASS.
+- [ ] **Step 5: Commit** `feat(signup): contracts, schema and service skeletons for account, subscription, setup, console`.
+
+---
+
+### Task 5: SubscriptionService and pause enforcement
+
+**Files:** `api/internal/subscription/{state.go,state_test.go,service.go,service_test.go,interceptor.go}`, `api/db/queries/subscription.sql`, `internal/server/server.go` (add interceptor to the authed chain after auth)
+
+**Interfaces:**
+- Consumes: restaurants columns (Task 1), `payment_reports` (Task 4), `tenant` (Task 3).
+- Produces: `subscription.StateAt(r sqlc.Restaurant, now time.Time) (State, *time.Time /*graceEndsAt*/)`; `subscription.Load(ctx, q) (*restaurantv1.Subscription, error)` (reused by Console); `subscription.PauseInterceptor(q) connect.Interceptor` blocking these procedures when state is PAUSED: every `OrderService` mutation, `BillingService` IssueBill / PayBill / CounterSale, `GuestService.SubmitOrder` (needs the table's restaurant — check inside the handler instead), `GuestDeskService` accept — error `failed_precondition` + `SUBSCRIPTION_PAUSED`.
+
+- [ ] **Step 1: Failing tests:**
+
+```go
+func TestStateAt(t *testing.T) // table-driven, same cases as web/src/lib/subscription/state.test.ts: trial day 1 → TRIAL; trial ended 3d ago → GRACE, graceEndsAt = end+7d; ended 8d → PAUSED; paidUntil future → ACTIVE; manual pause → PAUSED; unverified past verifyBy → PAUSED; unverified before verifyBy → TRIAL
+func TestGetSubscriptionIncludesPendingPayment(t *testing.T)
+func TestReportPaymentValidation(t *testing.T)      // amount 0 → INVALID; method unspecified → INVALID; image > 5 MB → INVALID; OK → PENDING, visible in GetSubscription.pending_payment
+func TestPausedBlocksOnlyOrdersAndBills(t *testing.T) // paused restaurant: order command → SUBSCRIPTION_PAUSED; IssueBill → SUBSCRIPTION_PAUSED; kitchen SetItemStatus OK; reports OK; ReportPayment OK; another restaurant unaffected
+```
+- [ ] **Step 2: Run** `go test -p 1 ./internal/subscription -v` — Expected: FAIL.
+- [ ] **Step 3: Implement.** Any authenticated role may GetSubscription; ReportPayment requires OWNER or MANAGER; one PENDING report at a time (second → `INVALID` field `id`, same as mock).
+- [ ] **Step 4: Run** Step 2 then full suite — Expected: PASS.
+- [ ] **Step 5: Commit** `feat(subscription): trial/grace/paused state, payment reports, server-side pause`.
+
+---
+
+### Task 6: AccountService
+
+**Files:** `api/internal/account/{account.go,codes.go,account_test.go}`, `api/db/queries/account.sql`
+
+**Interfaces:**
+- Consumes: `tenancy.CreateRestaurant` (Task 2), `auth.Service` session issue (expose `auth.(*Service).IssueSessionFor(ctx, q, user, device *sqlc.Device) (token string, session *restaurantv1.Session, error)` and `EnrollDeviceFor(ctx, q, restaurantID, label string, shared bool)` from Task 1 code if not already public), `mail.Sender`, `googleauth.Verifier` (Task 4).
+- Produces RPC behaviour identical to `web/src/lib/api/mock/mock-account-api.ts`.
+
+- [ ] **Step 1: Failing tests:**
+
+```go
+func TestSignupCreatesTrialRestaurant(t *testing.T)   // Signup → restaurant name, TRIAL ends now+30d, email_verified=false, verify_by=now+3d; OWNER with login email; session cookie set; shared device "Owner's device" enrolled; code mailed (LogSender)
+func TestSignupEmailNormalised(t *testing.T)          // " Owner@Example.COM " → stored owner@example.com; login with lower works; second signup either spelling → ALREADY_USED_TRIAL
+func TestSignupMobileOncePer12Months(t *testing.T)    // same mobile, different email → ALREADY_USED_TRIAL; claim older than 12 months → allowed
+func TestVerifyEmail(t *testing.T)                    // wrong code → INVALID field "code"; 5 wrong → TOO_MANY; right code → email_verified, verify_by cleared; expired code → INVALID
+func TestResendCodeLimits(t *testing.T)               // within 60 s → TOO_SOON; 6th in an hour → TOO_MANY
+func TestPasswordResetNoEnumeration(t *testing.T)     // unknown email → OK and nothing mailed; known → code mailed; ResetPassword with code → new password works, old fails, all sessions revoked
+func TestGoogleDisabledWithoutClientID(t *testing.T)  // GoogleSignup/GoogleLogin → failed_precondition
+func TestGoogleSignupWithFakeVerifier(t *testing.T)   // fake Verifier → restaurant created, email_verified=true (Google verified it), GOOGLE claim recorded
+func TestSignupDisabled(t *testing.T)                 // SIGNUP_ENABLED=false → Signup failed_precondition
+```
+- [ ] **Step 2: Run** `go test -p 1 ./internal/account -v` — Expected: FAIL.
+- [ ] **Step 3: Implement.** Codes: 6 random digits (`crypto/rand`), stored as argon2/sha256-hmac hash, 15-minute expiry (match mock's expiry constant), newest code only is valid. Signup runs in one tx (unscoped for the global uniqueness check, then scoped to the new restaurant for its rows). Mail bodies EN or NE by request language (two short templates in `account/mail_templates.go`). Errors: DUPLICATE is not used for email — an existing email is `ALREADY_USED_TRIAL` (spec §5.1).
+- [ ] **Step 4: Run** Step 2 then full suite — Expected: PASS.
+- [ ] **Step 5: Commit** `feat(account): self-serve signup, email verification, password reset, Google sign-in`.
+
+---
+
+### Task 7: SetupService
+
+**Files:** `api/internal/setup/{setup.go,setup_test.go}`, `api/db/queries/setup.sql`
+
+**Interfaces:**
+- Consumes: restaurants flags (Task 1), tenant scope (Task 3).
+- Produces: checklist exactly per spec §5.2: BUSINESS = settings name_en, address, phone non-empty AND (pan_number non-empty OR no_pan); MENU = ≥ 5 active menu items; TABLES = ≥ 1 table; STAFF = ≥ 1 non-owner user of this restaurant with a PIN; PRINTER = printer_tested; PAYMENT_QR = qr_fonepay_url or qr_other_url non-empty OR cash_only; FIRST_ORDER = ≥ 1 issued (non-cancelled) invoice. `Dismiss` only when FIRST_ORDER done (else `failed_precondition`); OWNER only for Dismiss/Mark*; GetChecklist for OWNER/MANAGER.
+
+- [ ] **Step 1: Failing tests:** `TestChecklistFromData` (fresh restaurant: 0/7; add 5 items, 1 table, 1 waiter with PIN, business details, QR → 5/7; MarkPrinterTested → 6/7; issue a bill → 7/7), `TestMarkNoPanAndCashOnly`, `TestDismissNeedsFirstOrder`, `TestChecklistIsPerRestaurant` (A's menu doesn't tick B's MENU).
+- [ ] **Step 2: Run** `go test -p 1 ./internal/setup -v` — Expected: FAIL.
+- [ ] **Step 3: Implement** (one SQL query returning all counts).
+- [ ] **Step 4: Run** Step 2 then full suite — Expected: PASS.
+- [ ] **Step 5: Commit** `feat(setup): owner setup checklist computed from data`.
+
+---
+
+### Task 8: ConsoleService
+
+**Files:** `api/internal/console/{console.go,console_test.go}`, `api/db/queries/console.sql`, `cmd/api/main.go` (seed operator)
+
+**Interfaces:**
+- Consumes: `subscription.Load`/`StateAt` (Task 5 — if running in parallel, import the package and rely on its Interfaces signature), `tenant.Unscoped`, `mail.Sender`, account reset-code helper `account.IssueCode(ctx, q, email, purpose)` (Task 6 — if parallel, Task 8 may implement `ResetOwnerPassword` last).
+- Produces: every RPC requires role OPERATOR (else `permission_denied` + `NOT_ALLOWED`) and runs unscoped. Rules copied from `mock-console-api.ts`: ConfirmPayment → `paid_until = max(now, paid_until) + 365d`, `paused = false`, status CONFIRMED (non-PENDING → INVALID field `id`); RejectPayment needs a non-blank reason; ExtendTrial → `trial_ends_at = max(now, trial_ends_at) + days`; SetPaused, SetFounding, SetBillingMode (writes that restaurant's settings row), AddNote (by = operator name), ResetOwnerPassword (emails the owner a RESET code). ListRestaurants: filter over name, owner email, mobile (ILIKE), each with its Subscription, checklist done count, `duplicate_pan` = another restaurant has the same non-empty PAN. Every mutation writes an `audit_log` row for the affected restaurant. `SeedOperator` from `SEED_OPERATOR_EMAIL/PASSWORD` when no operator exists.
+
+- [ ] **Step 1: Failing tests:** `TestConsoleRequiresOperator` (OWNER → NOT_ALLOWED), `TestConfirmPaymentExtendsAndUnpauses`, `TestRejectNeedsReason`, `TestExtendTrial`, `TestListFilterAndDuplicatePan`, `TestSetBillingModeWritesThatRestaurant`, `TestOperatorLoginLandsWithoutRestaurant` (Session has no restaurant_id, role OPERATOR).
+- [ ] **Step 2: Run** `go test -p 1 ./internal/console -v` — Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** Step 2 then full suite — Expected: PASS.
+- [ ] **Step 5: Commit** `feat(console): Restro operator console`.
+
+---
+
+### Task 9: Web app — real adapters and switch-on
+
+Repo: `restaurant-management` (branch `feat/signup-backend`), dir `web/`.
+
+**Files:**
+- Create: `web/src/lib/api/real/real-{account,subscription,setup,console}-api.ts` + `.test.ts` (same style as `real-alerts-api.ts` and its test), mappers in the same files
+- Modify: `web/src/lib/api/real/index.ts` (wire them), `web/src/app/providers.tsx` (remove them from `notWiredServices`), `web/src/lib/subscription/use-subscription.ts` (`subscriptionsLive()` → true in real mode too, unless `NEXT_PUBLIC_SIGNUP_LIVE === "false"`), `web/src/components/auth/google-button.tsx` (real mode: shown only when `NEXT_PUBLIC_GOOGLE_CLIENT_ID` is set; uses Google Identity Services to get the ID token), regenerate TS from the new protos (`pnpm gen` or the repo's buf script), `web/src/lib/api/real/live.e2e.test.ts` (new step), `web/src/lib/auth` login label stays "Email or username"
+- Test: the adapter tests + live e2e
+
+- [ ] **Step 1: Failing tests:** adapter tests map each RPC both ways (enum ↔ string, Timestamp ↔ ISO, errors ALREADY_USED_TRIAL/TOO_SOON/TOO_MANY/SUBSCRIPTION_PAUSED ↔ `ApiError.reason`); `subscription.test.tsx` gains "real mode shows the trial banner when the server says TRIAL".
+- [ ] **Step 2: Run** `cd web && npx vitest run src/lib/api/real src/components/subscription` — Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Live e2e step** in `live.e2e.test.ts`: signup a new restaurant → read the code from `GET /api/dev/last-code` → verify → checklist 0/7 → create 5 items/table/waiter → operator (seeded) confirms a reported payment → subscription ACTIVE; restaurant B cannot see restaurant A's menu. Run against a local API on the 5433 DB. Expected: all live steps pass.
+- [ ] **Step 5: Run** full web suite `npx vitest run`, `pnpm typecheck`, `pnpm lint`, `pnpm e2e` — Expected: all pass.
+- [ ] **Step 6: Commit** `feat(web): real signup, subscription, setup and console adapters`.
+
+---
+
+### Task 10: Ops and docs
+
+**Files:** `restro-api/CLAUDE.md` (header: "one shared deployment, restaurant_id + RLS"; how to scope a new query; never use `tenant.Unscoped` outside auth/public/console/background), `api/.env.example` (all new vars), `docs/handoff/` (what changed, how to deploy: run migrations as the owner, the app `SET ROLE`s to `restro_app`; Neon note: the owner role must be allowed to `CREATE ROLE` or an admin creates `restro_app` once), `restaurant-management/docs/superpowers/specs/2026-11-30-signup-and-free-trial-design.md` §8 launch gates (tick Stage 4 services; remaining: SMTP, Google client ID, platform payment details, site `/go/trial/` → signup URL).
+
+- [ ] **Step 1:** Write the docs. **Step 2:** `go test -p 1 ./...` and the web suite once more — Expected: all pass. **Step 3: Commit** `docs: multi-tenant deployment and signup launch gates`.
+
+---
+
+## Rulings log
+
+(append here while executing)
