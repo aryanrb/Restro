@@ -1,0 +1,60 @@
+# Restro on Render: Go API + Postgres (this repo) and the POS web app (BsalRbh/POS).
+# Free plans to try it out: the API sleeps after 15 min idle (first request is slow)
+# and the free database expires after 30 days.
+
+services:
+  # Go API (ConnectRPC over Echo). Migrations run on boot.
+  - type: web
+    name: restro-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerContext: ./api
+    dockerfilePath: ./api/Dockerfile
+    healthCheckPath: /api/healthz
+    envVars:
+      - key: DATABASE_URL # internal, direct connection (RLS scope needs session state; no pooler)
+        fromDatabase:
+          name: restro-db
+          property: connectionString
+      - key: RUNTIME_ENV
+        value: prod
+      - key: CORS_ORIGINS
+        value: https://restro-web.onrender.com
+      - key: SIGNUP_ENABLED
+        value: "true"
+      - key: SEED_OPERATOR_EMAIL # first Restro operator (console login)
+        sync: false
+      - key: SEED_OPERATOR_PASSWORD
+        sync: false
+
+  # POS web app: Next.js static export. /api/* is passed through to the API so the
+  # session cookie stays first-party (same origin as the app).
+  - type: web
+    name: restro-web
+    runtime: static
+    repo: https://github.com/BsalRbh/POS
+    branch: feat/redesign
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter web build
+    staticPublishPath: ./web/out
+    buildFilter:
+      paths:
+        - web/**
+        - packages/**
+        - pnpm-lock.yaml
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NEXT_PUBLIC_API_MODE
+        value: real
+    routes:
+      - type: rewrite
+        source: /api/*
+        destination: https://restro-api.onrender.com/api/*
+
+databases:
+  - name: restro-db
+    plan: free
+    region: singapore
+    postgresMajorVersion: "17"
+    databaseName: restro
