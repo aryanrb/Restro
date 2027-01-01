@@ -211,6 +211,7 @@ type Querier interface {
 	DeleteVariantRecipe(ctx context.Context, variantID uuid.UUID) error
 	DeleteVariantRecipeLines(ctx context.Context, variantID uuid.UUID) error
 	DiscardStockCount(ctx context.Context, arg DiscardStockCountParams) error
+	DismissChecklist(ctx context.Context) error
 	// Marks the order's table's open Ask for bill alerts done (a bill was issued on it).
 	DoneOrderTableBillAlerts(ctx context.Context, arg DoneOrderTableBillAlertsParams) ([]DoneOrderTableBillAlertsRow, error)
 	ExtendReservationHold(ctx context.Context, arg ExtendReservationHoldParams) error
@@ -233,8 +234,9 @@ type Querier interface {
 	GetArea(ctx context.Context, id uuid.UUID) (Area, error)
 	GetCalendarEvent(ctx context.Context, id uuid.UUID) (CalendarEvent, error)
 	GetCategory(ctx context.Context, id uuid.UUID) (MenuCategory, error)
-	// Owner setup checklist (SetupService). Filled in by Task 7.
-	GetChecklistFlags(ctx context.Context) (GetChecklistFlagsRow, error)
+	// Owner setup checklist (SetupService, spec 5.2). RLS already limits every
+	// table to the request's restaurant; the restaurant_id predicates are defence in depth.
+	GetChecklistData(ctx context.Context) (GetChecklistDataRow, error)
 	GetCountList(ctx context.Context, id uuid.UUID) (CountList, error)
 	GetCustomerWithBalance(ctx context.Context, id uuid.UUID) (GetCustomerWithBalanceRow, error)
 	GetDeviceByTokenHash(ctx context.Context, tokenHash string) (Device, error)
@@ -542,7 +544,10 @@ type Querier interface {
 	LoyaltyStaffByPhone(ctx context.Context, phone string) ([]LoyaltyStaffByPhoneRow, error)
 	// Not a version bump: a guest's request must never make a waiter's command stale.
 	MarkBillRequested(ctx context.Context, tableID pgtype.UUID) ([]uuid.UUID, error)
+	MarkCashOnly(ctx context.Context) error
+	MarkNoPan(ctx context.Context) error
 	MarkOrderItemsGuest(ctx context.Context, clientIds []uuid.UUID) error
+	MarkPrinterTested(ctx context.Context) error
 	// Not an edit: no version bump, so an open edit dialog isn't made stale.
 	MarkReservationConfirmed(ctx context.Context, id uuid.UUID) error
 	MarkReservationReminded(ctx context.Context, id uuid.UUID) error
