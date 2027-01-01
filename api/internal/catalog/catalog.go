@@ -154,7 +154,7 @@ func toSettings(s sqlc.Setting) *restaurantv1.Settings {
 		BillingMode: billingModeEnum(s.BillingMode), ReceiptWidth: receiptWidthEnum(s.ReceiptWidth),
 		RoundTotalToRupee: s.RoundTotalToRupee, DefaultLanguage: langEnum(s.DefaultLanguage),
 		KdsYellowMinutes: s.KdsYellowMinutes, KdsRedMinutes: s.KdsRedMinutes, LogoUrl: s.LogoUrl,
-		QrImages: qrImages(s), GuestOrdering: s.GuestOrdering,
+		QrImages: qrImages(s), GuestOrdering: s.GuestOrdering, HoldAndFire: s.HoldAndFire,
 	}
 }
 

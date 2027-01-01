@@ -433,6 +433,41 @@ func TestSettingsGuestOrderingAndKdsOrder(t *testing.T) {
 	wantInvalid(t, err, "kds_yellow_minutes")
 }
 
+// Hold and fire (courses): web spec restaurant-management/docs/superpowers/specs/2027-01-01-hold-and-fire-design.md.
+// Off by default; unset in SettingsInput leaves it unchanged, like guest_ordering.
+func TestSettingsHoldAndFire(t *testing.T) {
+	f := newFixture(t)
+	s, err := f.svc.GetSettings(f.ctx)
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if s.HoldAndFire {
+		t.Fatalf("hold_and_fire should default to false")
+	}
+	in := settingsInput(s)
+	in.HoldAndFire = ptr(true)
+	if s, err = f.svc.UpdateSettings(f.ctx, in, s.Version); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if !s.HoldAndFire {
+		t.Fatalf("hold_and_fire not stored")
+	}
+	if s, err = f.svc.UpdateSettings(f.ctx, settingsInput(s), s.Version); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if !s.HoldAndFire {
+		t.Fatalf("unset hold_and_fire should keep true")
+	}
+	in = settingsInput(s)
+	in.HoldAndFire = ptr(false)
+	if s, err = f.svc.UpdateSettings(f.ctx, in, s.Version); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if s.HoldAndFire {
+		t.Fatalf("hold_and_fire should turn off")
+	}
+}
+
 func TestSetSettingsImage(t *testing.T) {
 	f := newFixture(t)
 	before, _ := f.svc.GetSettings(f.ctx)

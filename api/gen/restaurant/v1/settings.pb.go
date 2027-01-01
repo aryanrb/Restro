@@ -299,6 +299,9 @@ type Settings struct {
 	QrImages []*QrImage `protobuf:"bytes,18,rep,name=qr_images,json=qrImages,proto3" json:"qr_images,omitempty"`
 	// Guest table ordering (QR menu). Default false.
 	GuestOrdering bool `protobuf:"varint,19,opt,name=guest_ordering,json=guestOrdering,proto3" json:"guest_ordering,omitempty"`
+	// Hold and fire (courses): waiters may add lines unsent (DRAFT) and send them
+	// later with SendItems. Default false.
+	HoldAndFire   bool `protobuf:"varint,20,opt,name=hold_and_fire,json=holdAndFire,proto3" json:"hold_and_fire,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -466,6 +469,13 @@ func (x *Settings) GetGuestOrdering() bool {
 	return false
 }
 
+func (x *Settings) GetHoldAndFire() bool {
+	if x != nil {
+		return x.HoldAndFire
+	}
+	return false
+}
+
 // Everything the API may change: Settings minus version and billing_mode.
 type SettingsInput struct {
 	state                protoimpl.MessageState `protogen:"open.v1"`
@@ -485,6 +495,8 @@ type SettingsInput struct {
 	KdsRedMinutes        int32                  `protobuf:"varint,14,opt,name=kds_red_minutes,json=kdsRedMinutes,proto3" json:"kds_red_minutes,omitempty"`
 	// Unset = unchanged. kds_yellow_minutes must be < kds_red_minutes (checked server-side).
 	GuestOrdering *bool `protobuf:"varint,15,opt,name=guest_ordering,json=guestOrdering,proto3,oneof" json:"guest_ordering,omitempty"`
+	// Unset = unchanged.
+	HoldAndFire   *bool `protobuf:"varint,16,opt,name=hold_and_fire,json=holdAndFire,proto3,oneof" json:"hold_and_fire,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -620,6 +632,13 @@ func (x *SettingsInput) GetKdsRedMinutes() int32 {
 func (x *SettingsInput) GetGuestOrdering() bool {
 	if x != nil && x.GuestOrdering != nil {
 		return *x.GuestOrdering
+	}
+	return false
+}
+
+func (x *SettingsInput) GetHoldAndFire() bool {
+	if x != nil && x.HoldAndFire != nil {
+		return *x.HoldAndFire
 	}
 	return false
 }
@@ -781,7 +800,7 @@ const file_restaurant_v1_settings_proto_rawDesc = "" +
 	"\x1crestaurant/v1/settings.proto\x12\rrestaurant.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1arestaurant/v1/common.proto\"R\n" +
 	"\aQrImage\x125\n" +
 	"\bprovider\x18\x01 \x01(\x0e2\x19.restaurant.v1.QrProviderR\bprovider\x12\x10\n" +
-	"\x03url\x18\x02 \x01(\tR\x03url\"\xc4\x06\n" +
+	"\x03url\x18\x02 \x01(\tR\x03url\"\xe8\x06\n" +
 	"\bSettings\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x03R\aversion\x12,\n" +
 	"\x04name\x18\x02 \x01(\v2\x18.restaurant.v1.LocalTextR\x04name\x12\x18\n" +
@@ -803,7 +822,8 @@ const file_restaurant_v1_settings_proto_rawDesc = "" +
 	"\x0fkds_red_minutes\x18\x10 \x01(\x05R\rkdsRedMinutes\x12\x19\n" +
 	"\blogo_url\x18\x11 \x01(\tR\alogoUrl\x123\n" +
 	"\tqr_images\x18\x12 \x03(\v2\x16.restaurant.v1.QrImageR\bqrImages\x12%\n" +
-	"\x0eguest_ordering\x18\x13 \x01(\bR\rguestOrdering\"\xfd\x05\n" +
+	"\x0eguest_ordering\x18\x13 \x01(\bR\rguestOrdering\x12\"\n" +
+	"\rhold_and_fire\x18\x14 \x01(\bR\vholdAndFire\"\xb8\x06\n" +
 	"\rSettingsInput\x12,\n" +
 	"\x04name\x18\x01 \x01(\v2\x18.restaurant.v1.LocalTextR\x04name\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x14\n" +
@@ -824,8 +844,10 @@ const file_restaurant_v1_settings_proto_rawDesc = "" +
 	"\x12kds_yellow_minutes\x18\r \x01(\x05B\t\xbaH\x06\x1a\x04\x18x(\x01R\x10kdsYellowMinutes\x122\n" +
 	"\x0fkds_red_minutes\x18\x0e \x01(\x05B\n" +
 	"\xbaH\a\x1a\x05\x18\xf0\x01(\x01R\rkdsRedMinutes\x12*\n" +
-	"\x0eguest_ordering\x18\x0f \x01(\bH\x00R\rguestOrdering\x88\x01\x01B\x11\n" +
-	"\x0f_guest_ordering\"\x14\n" +
+	"\x0eguest_ordering\x18\x0f \x01(\bH\x00R\rguestOrdering\x88\x01\x01\x12'\n" +
+	"\rhold_and_fire\x18\x10 \x01(\bH\x01R\vholdAndFire\x88\x01\x01B\x11\n" +
+	"\x0f_guest_orderingB\x10\n" +
+	"\x0e_hold_and_fire\"\x14\n" +
 	"\x12GetSettingsRequest\"e\n" +
 	"\x15UpdateSettingsRequest\x122\n" +
 	"\x05input\x18\x01 \x01(\v2\x1c.restaurant.v1.SettingsInputR\x05input\x12\x18\n" +

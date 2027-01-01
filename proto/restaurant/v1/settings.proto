@@ -64,6 +64,9 @@ message Settings {
   repeated QrImage qr_images = 18;
   // Guest table ordering (QR menu). Default false.
   bool guest_ordering = 19;
+  // Hold and fire (courses): waiters may add lines unsent (DRAFT) and send them
+  // later with SendItems. Default false.
+  bool hold_and_fire = 20;
 }
 
 // Everything the API may change: Settings minus version and billing_mode.
@@ -84,6 +87,8 @@ message SettingsInput {
   int32 kds_red_minutes = 14 [(buf.validate.field).int32 = {gte: 1, lte: 240}];
   // Unset = unchanged. kds_yellow_minutes must be < kds_red_minutes (checked server-side).
   optional bool guest_ordering = 15;
+  // Unset = unchanged.
+  optional bool hold_and_fire = 16;
 }
 
 message GetSettingsRequest {}
