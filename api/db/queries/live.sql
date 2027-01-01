@@ -1,7 +1,7 @@
 -- Live view (owner/manager, read-only). Open = OPEN or BILLED (not closed yet).
 
 -- name: LiveOpenOrders :many
-SELECT o.id, o.type, o.table_id, o.guest_count, o.created_at, o.label, o.status, o.bill_requested_at,
+SELECT o.id, o.type, o.table_id, o.guest_count, o.created_at, o.label, o.status, o.bill_requested_at, o.closed_at,
        COALESCE(t.name, '')::text AS table_name,
        COALESCE(u.name, '')::text AS waiter_name
 FROM orders o
@@ -11,7 +11,7 @@ WHERE o.status IN ('OPEN', 'BILLED')
 ORDER BY o.created_at, o.id;
 
 -- name: LiveOrderByID :one
-SELECT o.id, o.type, o.table_id, o.guest_count, o.created_at, o.label, o.status, o.bill_requested_at,
+SELECT o.id, o.type, o.table_id, o.guest_count, o.created_at, o.label, o.status, o.bill_requested_at, o.closed_at,
        COALESCE(t.name, '')::text AS table_name,
        COALESCE(u.name, '')::text AS waiter_name
 FROM orders o
@@ -22,7 +22,7 @@ WHERE o.id = $1;
 -- Sent lines (not DRAFT) of the given orders; billed = on an ISSUED bill.
 -- name: LiveItemsOfOrders :many
 SELECT i.id, i.order_id, i.name_en, i.name_ne, i.variant_name_en, i.variant_name_ne, i.has_variant,
-       i.quantity, i.unit_price_paisa, i.station_id, i.status, i.sent_at, i.note, i.void_reason,
+       i.quantity, i.unit_price_paisa, i.station_id, i.status, i.sent_at, i.ready_at, i.served_at, i.note, i.void_reason,
        COALESCE(vu.name, '')::text AS voided_by_name,
        COALESCE(au.name, '')::text AS void_approved_by_name,
        (inv.id IS NOT NULL)::boolean AS billed,
@@ -35,6 +35,15 @@ LEFT JOIN users au ON au.id = i.void_approved_by_user_id
 LEFT JOIN invoices inv ON inv.id = i.invoice_id AND inv.status = 'ISSUED'
 WHERE i.order_id = ANY(@order_ids::uuid[]) AND i.status <> 'DRAFT'
 ORDER BY i.sent_at, i.created_at, i.id;
+
+-- Table timing: the order's latest ISSUED bill, and whether it has a confirmed payment.
+-- name: LiveLatestBillOfOrder :one
+SELECT inv.ad_datetime,
+       EXISTS (SELECT 1 FROM payments p WHERE p.invoice_id = inv.id AND p.status = 'CONFIRMED')::boolean AS paid
+FROM invoices inv
+WHERE inv.order_id = $1 AND inv.status = 'ISSUED'
+ORDER BY inv.ad_datetime DESC, inv.id DESC
+LIMIT 1;
 
 -- name: Live86Items :many
 SELECT name_en, name_ne FROM menu_items WHERE is_86d AND active ORDER BY sort, name_en;

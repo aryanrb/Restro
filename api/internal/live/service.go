@@ -541,6 +541,19 @@ func (s *Service) Order(ctx context.Context, orderID string) (*restaurantv1.Live
 		modsOf[m.OrderItemID] = append(modsOf[m.OrderItemID], local(m.NameEn, m.NameNe))
 	}
 	card := &restaurantv1.LiveOrderCard{Order: toLiveOrder(orderRow(o), items, s.now(), settings.KdsRedMinutes)}
+	if o.ClosedAt.Valid {
+		card.ClosedAtUnix = o.ClosedAt.Time.Unix()
+	}
+	bill, err := s.q.LiveLatestBillOfOrder(ctx, pgtype.UUID{Bytes: id, Valid: true})
+	switch {
+	case err == nil:
+		card.BilledAtUnix = bill.AdDatetime.Unix()
+		if bill.Paid {
+			card.PaidAtUnix = card.BilledAtUnix // payments are taken when the bill is issued
+		}
+	case !errors.Is(err, pgx.ErrNoRows):
+		return nil, connecterr.Internal(err)
+	}
 	for _, i := range items {
 		line := &restaurantv1.LiveOrderLine{
 			Id: i.ID.String(), Name: local(i.NameEn, i.NameNe), Modifiers: modsOf[i.ID], Quantity: i.Quantity,
@@ -552,6 +565,12 @@ func (s *Service) Order(ctx context.Context, orderID string) (*restaurantv1.Live
 		}
 		if i.SentAt.Valid {
 			line.SentAtUnix = i.SentAt.Time.Unix()
+		}
+		if i.ReadyAt.Valid {
+			line.ReadyAtUnix = i.ReadyAt.Time.Unix()
+		}
+		if i.ServedAt.Valid {
+			line.ServedAtUnix = i.ServedAt.Time.Unix()
 		}
 		if i.Billed {
 			line.BillNumber = shift.DisplayNumber(i.BillMode, i.BillFiscalYear, i.BillNumber)

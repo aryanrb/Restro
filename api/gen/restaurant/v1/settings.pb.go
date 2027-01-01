@@ -301,7 +301,9 @@ type Settings struct {
 	GuestOrdering bool `protobuf:"varint,19,opt,name=guest_ordering,json=guestOrdering,proto3" json:"guest_ordering,omitempty"`
 	// Hold and fire (courses): waiters may add lines unsent (DRAFT) and send them
 	// later with SendItems. Default false.
-	HoldAndFire   bool `protobuf:"varint,20,opt,name=hold_and_fire,json=holdAndFire,proto3" json:"hold_and_fire,omitempty"`
+	HoldAndFire bool `protobuf:"varint,20,opt,name=hold_and_fire,json=holdAndFire,proto3" json:"hold_and_fire,omitempty"`
+	// Table timing: when a table counts as waiting (redesign spec §4.2).
+	WaitLimits    *WaitLimits `protobuf:"bytes,21,opt,name=wait_limits,json=waitLimits,proto3" json:"wait_limits,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -476,6 +478,84 @@ func (x *Settings) GetHoldAndFire() bool {
 	return false
 }
 
+func (x *Settings) GetWaitLimits() *WaitLimits {
+	if x != nil {
+		return x.WaitLimits
+	}
+	return nil
+}
+
+// Minutes before a table counts as waiting: seated with no order, ordered with no
+// food (no_food_min, or no_food_factor x the dish's usual time when larger), bill
+// asked for and not issued (mirrors web/src/lib/timing/timing.ts waitingState).
+type WaitLimits struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	NoOrderMin    int32                  `protobuf:"varint,1,opt,name=no_order_min,json=noOrderMin,proto3" json:"no_order_min,omitempty"`
+	NoFoodMin     int32                  `protobuf:"varint,2,opt,name=no_food_min,json=noFoodMin,proto3" json:"no_food_min,omitempty"`
+	NoFoodFactor  float64                `protobuf:"fixed64,3,opt,name=no_food_factor,json=noFoodFactor,proto3" json:"no_food_factor,omitempty"`
+	NoBillMin     int32                  `protobuf:"varint,4,opt,name=no_bill_min,json=noBillMin,proto3" json:"no_bill_min,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WaitLimits) Reset() {
+	*x = WaitLimits{}
+	mi := &file_restaurant_v1_settings_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WaitLimits) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WaitLimits) ProtoMessage() {}
+
+func (x *WaitLimits) ProtoReflect() protoreflect.Message {
+	mi := &file_restaurant_v1_settings_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WaitLimits.ProtoReflect.Descriptor instead.
+func (*WaitLimits) Descriptor() ([]byte, []int) {
+	return file_restaurant_v1_settings_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *WaitLimits) GetNoOrderMin() int32 {
+	if x != nil {
+		return x.NoOrderMin
+	}
+	return 0
+}
+
+func (x *WaitLimits) GetNoFoodMin() int32 {
+	if x != nil {
+		return x.NoFoodMin
+	}
+	return 0
+}
+
+func (x *WaitLimits) GetNoFoodFactor() float64 {
+	if x != nil {
+		return x.NoFoodFactor
+	}
+	return 0
+}
+
+func (x *WaitLimits) GetNoBillMin() int32 {
+	if x != nil {
+		return x.NoBillMin
+	}
+	return 0
+}
+
 // Everything the API may change: Settings minus version and billing_mode.
 type SettingsInput struct {
 	state                protoimpl.MessageState `protogen:"open.v1"`
@@ -496,14 +576,16 @@ type SettingsInput struct {
 	// Unset = unchanged. kds_yellow_minutes must be < kds_red_minutes (checked server-side).
 	GuestOrdering *bool `protobuf:"varint,15,opt,name=guest_ordering,json=guestOrdering,proto3,oneof" json:"guest_ordering,omitempty"`
 	// Unset = unchanged.
-	HoldAndFire   *bool `protobuf:"varint,16,opt,name=hold_and_fire,json=holdAndFire,proto3,oneof" json:"hold_and_fire,omitempty"`
+	HoldAndFire *bool `protobuf:"varint,16,opt,name=hold_and_fire,json=holdAndFire,proto3,oneof" json:"hold_and_fire,omitempty"`
+	// Unset = unchanged.
+	WaitLimits    *WaitLimits `protobuf:"bytes,17,opt,name=wait_limits,json=waitLimits,proto3" json:"wait_limits,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SettingsInput) Reset() {
 	*x = SettingsInput{}
-	mi := &file_restaurant_v1_settings_proto_msgTypes[2]
+	mi := &file_restaurant_v1_settings_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -515,7 +597,7 @@ func (x *SettingsInput) String() string {
 func (*SettingsInput) ProtoMessage() {}
 
 func (x *SettingsInput) ProtoReflect() protoreflect.Message {
-	mi := &file_restaurant_v1_settings_proto_msgTypes[2]
+	mi := &file_restaurant_v1_settings_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -528,7 +610,7 @@ func (x *SettingsInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SettingsInput.ProtoReflect.Descriptor instead.
 func (*SettingsInput) Descriptor() ([]byte, []int) {
-	return file_restaurant_v1_settings_proto_rawDescGZIP(), []int{2}
+	return file_restaurant_v1_settings_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *SettingsInput) GetName() *LocalText {
@@ -643,6 +725,13 @@ func (x *SettingsInput) GetHoldAndFire() bool {
 	return false
 }
 
+func (x *SettingsInput) GetWaitLimits() *WaitLimits {
+	if x != nil {
+		return x.WaitLimits
+	}
+	return nil
+}
+
 type GetSettingsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -651,7 +740,7 @@ type GetSettingsRequest struct {
 
 func (x *GetSettingsRequest) Reset() {
 	*x = GetSettingsRequest{}
-	mi := &file_restaurant_v1_settings_proto_msgTypes[3]
+	mi := &file_restaurant_v1_settings_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -663,7 +752,7 @@ func (x *GetSettingsRequest) String() string {
 func (*GetSettingsRequest) ProtoMessage() {}
 
 func (x *GetSettingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_restaurant_v1_settings_proto_msgTypes[3]
+	mi := &file_restaurant_v1_settings_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -676,7 +765,7 @@ func (x *GetSettingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSettingsRequest.ProtoReflect.Descriptor instead.
 func (*GetSettingsRequest) Descriptor() ([]byte, []int) {
-	return file_restaurant_v1_settings_proto_rawDescGZIP(), []int{3}
+	return file_restaurant_v1_settings_proto_rawDescGZIP(), []int{4}
 }
 
 type UpdateSettingsRequest struct {
@@ -689,7 +778,7 @@ type UpdateSettingsRequest struct {
 
 func (x *UpdateSettingsRequest) Reset() {
 	*x = UpdateSettingsRequest{}
-	mi := &file_restaurant_v1_settings_proto_msgTypes[4]
+	mi := &file_restaurant_v1_settings_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -701,7 +790,7 @@ func (x *UpdateSettingsRequest) String() string {
 func (*UpdateSettingsRequest) ProtoMessage() {}
 
 func (x *UpdateSettingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_restaurant_v1_settings_proto_msgTypes[4]
+	mi := &file_restaurant_v1_settings_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -714,7 +803,7 @@ func (x *UpdateSettingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSettingsRequest.ProtoReflect.Descriptor instead.
 func (*UpdateSettingsRequest) Descriptor() ([]byte, []int) {
-	return file_restaurant_v1_settings_proto_rawDescGZIP(), []int{4}
+	return file_restaurant_v1_settings_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *UpdateSettingsRequest) GetInput() *SettingsInput {
@@ -744,7 +833,7 @@ type SetSettingsImageRequest struct {
 
 func (x *SetSettingsImageRequest) Reset() {
 	*x = SetSettingsImageRequest{}
-	mi := &file_restaurant_v1_settings_proto_msgTypes[5]
+	mi := &file_restaurant_v1_settings_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -756,7 +845,7 @@ func (x *SetSettingsImageRequest) String() string {
 func (*SetSettingsImageRequest) ProtoMessage() {}
 
 func (x *SetSettingsImageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_restaurant_v1_settings_proto_msgTypes[5]
+	mi := &file_restaurant_v1_settings_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -769,7 +858,7 @@ func (x *SetSettingsImageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSettingsImageRequest.ProtoReflect.Descriptor instead.
 func (*SetSettingsImageRequest) Descriptor() ([]byte, []int) {
-	return file_restaurant_v1_settings_proto_rawDescGZIP(), []int{5}
+	return file_restaurant_v1_settings_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *SetSettingsImageRequest) GetKind() SettingsImageKind {
@@ -800,7 +889,7 @@ const file_restaurant_v1_settings_proto_rawDesc = "" +
 	"\x1crestaurant/v1/settings.proto\x12\rrestaurant.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1arestaurant/v1/common.proto\"R\n" +
 	"\aQrImage\x125\n" +
 	"\bprovider\x18\x01 \x01(\x0e2\x19.restaurant.v1.QrProviderR\bprovider\x12\x10\n" +
-	"\x03url\x18\x02 \x01(\tR\x03url\"\xe8\x06\n" +
+	"\x03url\x18\x02 \x01(\tR\x03url\"\xa4\a\n" +
 	"\bSettings\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x03R\aversion\x12,\n" +
 	"\x04name\x18\x02 \x01(\v2\x18.restaurant.v1.LocalTextR\x04name\x12\x18\n" +
@@ -823,7 +912,16 @@ const file_restaurant_v1_settings_proto_rawDesc = "" +
 	"\blogo_url\x18\x11 \x01(\tR\alogoUrl\x123\n" +
 	"\tqr_images\x18\x12 \x03(\v2\x16.restaurant.v1.QrImageR\bqrImages\x12%\n" +
 	"\x0eguest_ordering\x18\x13 \x01(\bR\rguestOrdering\x12\"\n" +
-	"\rhold_and_fire\x18\x14 \x01(\bR\vholdAndFire\"\xb8\x06\n" +
+	"\rhold_and_fire\x18\x14 \x01(\bR\vholdAndFire\x12:\n" +
+	"\vwait_limits\x18\x15 \x01(\v2\x19.restaurant.v1.WaitLimitsR\n" +
+	"waitLimits\"\xce\x01\n" +
+	"\n" +
+	"WaitLimits\x12+\n" +
+	"\fno_order_min\x18\x01 \x01(\x05B\t\xbaH\x06\x1a\x04\x18x(\x01R\n" +
+	"noOrderMin\x12)\n" +
+	"\vno_food_min\x18\x02 \x01(\x05B\t\xbaH\x06\x1a\x04\x18x(\x01R\tnoFoodMin\x12=\n" +
+	"\x0eno_food_factor\x18\x03 \x01(\x01B\x17\xbaH\x14\x12\x12\x19\x00\x00\x00\x00\x00\x00\x14@)\x00\x00\x00\x00\x00\x00\xf0?R\fnoFoodFactor\x12)\n" +
+	"\vno_bill_min\x18\x04 \x01(\x05B\t\xbaH\x06\x1a\x04\x18x(\x01R\tnoBillMin\"\xf3\x06\n" +
 	"\rSettingsInput\x12,\n" +
 	"\x04name\x18\x01 \x01(\v2\x18.restaurant.v1.LocalTextR\x04name\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x14\n" +
@@ -841,11 +939,12 @@ const file_restaurant_v1_settings_proto_rawDesc = "" +
 	" \x01(\x0e2\x1b.restaurant.v1.ReceiptWidthR\freceiptWidth\x12/\n" +
 	"\x14round_total_to_rupee\x18\v \x01(\bR\x11roundTotalToRupee\x12B\n" +
 	"\x10default_language\x18\f \x01(\x0e2\x17.restaurant.v1.LanguageR\x0fdefaultLanguage\x127\n" +
-	"\x12kds_yellow_minutes\x18\r \x01(\x05B\t\xbaH\x06\x1a\x04\x18x(\x01R\x10kdsYellowMinutes\x122\n" +
-	"\x0fkds_red_minutes\x18\x0e \x01(\x05B\n" +
-	"\xbaH\a\x1a\x05\x18\xf0\x01(\x01R\rkdsRedMinutes\x12*\n" +
+	"\x12kds_yellow_minutes\x18\r \x01(\x05B\t\xbaH\x06\x1a\x04\x18x(\x01R\x10kdsYellowMinutes\x121\n" +
+	"\x0fkds_red_minutes\x18\x0e \x01(\x05B\t\xbaH\x06\x1a\x04\x18x(\x01R\rkdsRedMinutes\x12*\n" +
 	"\x0eguest_ordering\x18\x0f \x01(\bH\x00R\rguestOrdering\x88\x01\x01\x12'\n" +
-	"\rhold_and_fire\x18\x10 \x01(\bH\x01R\vholdAndFire\x88\x01\x01B\x11\n" +
+	"\rhold_and_fire\x18\x10 \x01(\bH\x01R\vholdAndFire\x88\x01\x01\x12:\n" +
+	"\vwait_limits\x18\x11 \x01(\v2\x19.restaurant.v1.WaitLimitsR\n" +
+	"waitLimitsB\x11\n" +
 	"\x0f_guest_orderingB\x10\n" +
 	"\x0e_hold_and_fire\"\x14\n" +
 	"\x12GetSettingsRequest\"e\n" +
@@ -894,7 +993,7 @@ func file_restaurant_v1_settings_proto_rawDescGZIP() []byte {
 }
 
 var file_restaurant_v1_settings_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_restaurant_v1_settings_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_restaurant_v1_settings_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_restaurant_v1_settings_proto_goTypes = []any{
 	(BillingMode)(0),                // 0: restaurant.v1.BillingMode
 	(ReceiptWidth)(0),               // 1: restaurant.v1.ReceiptWidth
@@ -902,36 +1001,39 @@ var file_restaurant_v1_settings_proto_goTypes = []any{
 	(SettingsImageKind)(0),          // 3: restaurant.v1.SettingsImageKind
 	(*QrImage)(nil),                 // 4: restaurant.v1.QrImage
 	(*Settings)(nil),                // 5: restaurant.v1.Settings
-	(*SettingsInput)(nil),           // 6: restaurant.v1.SettingsInput
-	(*GetSettingsRequest)(nil),      // 7: restaurant.v1.GetSettingsRequest
-	(*UpdateSettingsRequest)(nil),   // 8: restaurant.v1.UpdateSettingsRequest
-	(*SetSettingsImageRequest)(nil), // 9: restaurant.v1.SetSettingsImageRequest
-	(*LocalText)(nil),               // 10: restaurant.v1.LocalText
-	(Language)(0),                   // 11: restaurant.v1.Language
+	(*WaitLimits)(nil),              // 6: restaurant.v1.WaitLimits
+	(*SettingsInput)(nil),           // 7: restaurant.v1.SettingsInput
+	(*GetSettingsRequest)(nil),      // 8: restaurant.v1.GetSettingsRequest
+	(*UpdateSettingsRequest)(nil),   // 9: restaurant.v1.UpdateSettingsRequest
+	(*SetSettingsImageRequest)(nil), // 10: restaurant.v1.SetSettingsImageRequest
+	(*LocalText)(nil),               // 11: restaurant.v1.LocalText
+	(Language)(0),                   // 12: restaurant.v1.Language
 }
 var file_restaurant_v1_settings_proto_depIdxs = []int32{
 	2,  // 0: restaurant.v1.QrImage.provider:type_name -> restaurant.v1.QrProvider
-	10, // 1: restaurant.v1.Settings.name:type_name -> restaurant.v1.LocalText
+	11, // 1: restaurant.v1.Settings.name:type_name -> restaurant.v1.LocalText
 	0,  // 2: restaurant.v1.Settings.billing_mode:type_name -> restaurant.v1.BillingMode
 	1,  // 3: restaurant.v1.Settings.receipt_width:type_name -> restaurant.v1.ReceiptWidth
-	11, // 4: restaurant.v1.Settings.default_language:type_name -> restaurant.v1.Language
+	12, // 4: restaurant.v1.Settings.default_language:type_name -> restaurant.v1.Language
 	4,  // 5: restaurant.v1.Settings.qr_images:type_name -> restaurant.v1.QrImage
-	10, // 6: restaurant.v1.SettingsInput.name:type_name -> restaurant.v1.LocalText
-	1,  // 7: restaurant.v1.SettingsInput.receipt_width:type_name -> restaurant.v1.ReceiptWidth
-	11, // 8: restaurant.v1.SettingsInput.default_language:type_name -> restaurant.v1.Language
-	6,  // 9: restaurant.v1.UpdateSettingsRequest.input:type_name -> restaurant.v1.SettingsInput
-	3,  // 10: restaurant.v1.SetSettingsImageRequest.kind:type_name -> restaurant.v1.SettingsImageKind
-	7,  // 11: restaurant.v1.SettingsService.GetSettings:input_type -> restaurant.v1.GetSettingsRequest
-	8,  // 12: restaurant.v1.SettingsService.UpdateSettings:input_type -> restaurant.v1.UpdateSettingsRequest
-	9,  // 13: restaurant.v1.SettingsService.SetSettingsImage:input_type -> restaurant.v1.SetSettingsImageRequest
-	5,  // 14: restaurant.v1.SettingsService.GetSettings:output_type -> restaurant.v1.Settings
-	5,  // 15: restaurant.v1.SettingsService.UpdateSettings:output_type -> restaurant.v1.Settings
-	5,  // 16: restaurant.v1.SettingsService.SetSettingsImage:output_type -> restaurant.v1.Settings
-	14, // [14:17] is the sub-list for method output_type
-	11, // [11:14] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	6,  // 6: restaurant.v1.Settings.wait_limits:type_name -> restaurant.v1.WaitLimits
+	11, // 7: restaurant.v1.SettingsInput.name:type_name -> restaurant.v1.LocalText
+	1,  // 8: restaurant.v1.SettingsInput.receipt_width:type_name -> restaurant.v1.ReceiptWidth
+	12, // 9: restaurant.v1.SettingsInput.default_language:type_name -> restaurant.v1.Language
+	6,  // 10: restaurant.v1.SettingsInput.wait_limits:type_name -> restaurant.v1.WaitLimits
+	7,  // 11: restaurant.v1.UpdateSettingsRequest.input:type_name -> restaurant.v1.SettingsInput
+	3,  // 12: restaurant.v1.SetSettingsImageRequest.kind:type_name -> restaurant.v1.SettingsImageKind
+	8,  // 13: restaurant.v1.SettingsService.GetSettings:input_type -> restaurant.v1.GetSettingsRequest
+	9,  // 14: restaurant.v1.SettingsService.UpdateSettings:input_type -> restaurant.v1.UpdateSettingsRequest
+	10, // 15: restaurant.v1.SettingsService.SetSettingsImage:input_type -> restaurant.v1.SetSettingsImageRequest
+	5,  // 16: restaurant.v1.SettingsService.GetSettings:output_type -> restaurant.v1.Settings
+	5,  // 17: restaurant.v1.SettingsService.UpdateSettings:output_type -> restaurant.v1.Settings
+	5,  // 18: restaurant.v1.SettingsService.SetSettingsImage:output_type -> restaurant.v1.Settings
+	16, // [16:19] is the sub-list for method output_type
+	13, // [13:16] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_restaurant_v1_settings_proto_init() }
@@ -940,14 +1042,14 @@ func file_restaurant_v1_settings_proto_init() {
 		return
 	}
 	file_restaurant_v1_common_proto_init()
-	file_restaurant_v1_settings_proto_msgTypes[2].OneofWrappers = []any{}
+	file_restaurant_v1_settings_proto_msgTypes[3].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_restaurant_v1_settings_proto_rawDesc), len(file_restaurant_v1_settings_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   6,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

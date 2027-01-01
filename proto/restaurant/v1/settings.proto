@@ -67,6 +67,18 @@ message Settings {
   // Hold and fire (courses): waiters may add lines unsent (DRAFT) and send them
   // later with SendItems. Default false.
   bool hold_and_fire = 20;
+  // Table timing: when a table counts as waiting (redesign spec §4.2).
+  WaitLimits wait_limits = 21;
+}
+
+// Minutes before a table counts as waiting: seated with no order, ordered with no
+// food (no_food_min, or no_food_factor x the dish's usual time when larger), bill
+// asked for and not issued (mirrors web/src/lib/timing/timing.ts waitingState).
+message WaitLimits {
+  int32 no_order_min = 1 [(buf.validate.field).int32 = {gte: 1, lte: 120}];
+  int32 no_food_min = 2 [(buf.validate.field).int32 = {gte: 1, lte: 120}];
+  double no_food_factor = 3 [(buf.validate.field).double = {gte: 1, lte: 5}];
+  int32 no_bill_min = 4 [(buf.validate.field).int32 = {gte: 1, lte: 120}];
 }
 
 // Everything the API may change: Settings minus version and billing_mode.
@@ -84,11 +96,13 @@ message SettingsInput {
   bool round_total_to_rupee = 11;
   Language default_language = 12;
   int32 kds_yellow_minutes = 13 [(buf.validate.field).int32 = {gte: 1, lte: 120}];
-  int32 kds_red_minutes = 14 [(buf.validate.field).int32 = {gte: 1, lte: 240}];
+  int32 kds_red_minutes = 14 [(buf.validate.field).int32 = {gte: 1, lte: 120}];
   // Unset = unchanged. kds_yellow_minutes must be < kds_red_minutes (checked server-side).
   optional bool guest_ordering = 15;
   // Unset = unchanged.
   optional bool hold_and_fire = 16;
+  // Unset = unchanged.
+  WaitLimits wait_limits = 17;
 }
 
 message GetSettingsRequest {}

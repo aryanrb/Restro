@@ -129,6 +129,7 @@ message Invoice {
   int64 reward_paisa = 33;               // loyalty reward: a discount before VAT, apart from discount_paisa
   string customer_id = 34;               // the loyalty member on the bill ("" = none)
   LoyaltySnapshot loyalty_snapshot = 35; // the card as printed on this bill
+  string feedback_token = 36;            // rating link key (feedback.proto); "" on bills issued before ratings
 }
 
 // Computed-but-not-persisted preview of a bill.

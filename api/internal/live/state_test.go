@@ -32,6 +32,10 @@ func TestOrderStateFollowsTheDisplayPriority(t *testing.T) {
 		{[]lineState{it("a", "SERVED")}, nil, false, restaurantv1.LiveState_LIVE_STATE_SERVED},
 		{[]lineState{it("a", "SERVED")}, billed("a"), false, restaurantv1.LiveState_LIVE_STATE_BILLED},
 		{[]lineState{it("a", "READY")}, nil, true, restaurantv1.LiveState_LIVE_STATE_BILL_REQUESTED},
+		// Billed with only food on the pass left: shows as paid, not READY.
+		{[]lineState{it("a", "READY"), it("b", "SERVED")}, billed("a", "b"), false, restaurantv1.LiveState_LIVE_STATE_BILLED},
+		{[]lineState{it("a", "READY"), it("b", "SERVED")}, billed("b"), false, restaurantv1.LiveState_LIVE_STATE_READY},
+		{[]lineState{it("a", "PREPARING")}, billed("a"), false, restaurantv1.LiveState_LIVE_STATE_COOKING},
 	} {
 		items := make([]lineState, len(c.items))
 		for i, x := range c.items {

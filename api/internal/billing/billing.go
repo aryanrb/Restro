@@ -112,6 +112,7 @@ func toInvoice(inv sqlc.Invoice, lines []sqlc.InvoiceLine, payments []sqlc.Payme
 		CancelApprovedByUserId: uuidStr(inv.CancelApprovedByUserID),
 		RewardPaisa:            inv.RewardPaisa, CustomerId: uuidStr(inv.LoyaltyCustomerID),
 		LoyaltySnapshot: loyalty.SnapshotProto(inv.LoyaltySnapshot),
+		FeedbackToken:   inv.FeedbackToken.String,
 	}
 	if out.DisplayNumber == "" {
 		out.DisplayNumber = displayNumber(inv.Mode, inv.FiscalYear, inv.Number)

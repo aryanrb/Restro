@@ -662,6 +662,7 @@ type Invoice struct {
 	RewardPaisa     int64            `protobuf:"varint,33,opt,name=reward_paisa,json=rewardPaisa,proto3" json:"reward_paisa,omitempty"`            // loyalty reward: a discount before VAT, apart from discount_paisa
 	CustomerId      string           `protobuf:"bytes,34,opt,name=customer_id,json=customerId,proto3" json:"customer_id,omitempty"`                // the loyalty member on the bill ("" = none)
 	LoyaltySnapshot *LoyaltySnapshot `protobuf:"bytes,35,opt,name=loyalty_snapshot,json=loyaltySnapshot,proto3" json:"loyalty_snapshot,omitempty"` // the card as printed on this bill
+	FeedbackToken   string           `protobuf:"bytes,36,opt,name=feedback_token,json=feedbackToken,proto3" json:"feedback_token,omitempty"`       // rating link key (feedback.proto); "" on bills issued before ratings
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -939,6 +940,13 @@ func (x *Invoice) GetLoyaltySnapshot() *LoyaltySnapshot {
 		return x.LoyaltySnapshot
 	}
 	return nil
+}
+
+func (x *Invoice) GetFeedbackToken() string {
+	if x != nil {
+		return x.FeedbackToken
+	}
+	return ""
 }
 
 // Computed-but-not-persisted preview of a bill.
@@ -2326,8 +2334,7 @@ const file_restaurant_v1_billing_proto_rawDesc = "" +
 	"\aat_unix\x18\x01 \x01(\x03R\x06atUnix\x12\x1c\n" +
 	"\n" +
 	"by_user_id\x18\x02 \x01(\tR\bbyUserId\x12\x17\n" +
-	"\aby_name\x18\x03 \x01(\tR\x06byName\"\xfa\n" +
-	"\n" +
+	"\aby_name\x18\x03 \x01(\tR\x06byName\"\xa1\v\n" +
 	"\aInvoice\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
 	"\vfiscal_year\x18\x02 \x01(\tR\n" +
@@ -2369,7 +2376,8 @@ const file_restaurant_v1_billing_proto_rawDesc = "" +
 	"\freward_paisa\x18! \x01(\x03R\vrewardPaisa\x12\x1f\n" +
 	"\vcustomer_id\x18\" \x01(\tR\n" +
 	"customerId\x12I\n" +
-	"\x10loyalty_snapshot\x18# \x01(\v2\x1e.restaurant.v1.LoyaltySnapshotR\x0floyaltySnapshot\"\xa9\x03\n" +
+	"\x10loyalty_snapshot\x18# \x01(\v2\x1e.restaurant.v1.LoyaltySnapshotR\x0floyaltySnapshot\x12%\n" +
+	"\x0efeedback_token\x18$ \x01(\tR\rfeedbackToken\"\xa9\x03\n" +
 	"\vBillPreview\x12%\n" +
 	"\x0esubtotal_paisa\x18\x01 \x01(\x03R\rsubtotalPaisa\x12%\n" +
 	"\x0ediscount_paisa\x18\x02 \x01(\x03R\rdiscountPaisa\x120\n" +

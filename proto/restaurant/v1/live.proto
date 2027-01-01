@@ -175,11 +175,18 @@ message LiveOrderLine {
   string voided_by_name = 11;
   string void_approved_by_name = 12;
   string bill_number = 13;             // display number of its issued bill; "" when unbilled
+  int64 ready_at_unix = 14;            // table timing; 0 = not yet
+  int64 served_at_unix = 15;
 }
 
 message LiveOrderCard {
   LiveOrder order = 1;
   repeated LiveOrderLine lines = 2;
+  // Table timing (visit timeline): the order's close, and its latest ISSUED bill
+  // (paid = that bill has a payment; payments are taken at issue). 0 = none.
+  int64 closed_at_unix = 3;
+  int64 billed_at_unix = 4;
+  int64 paid_at_unix = 5;
 }
 
 service LiveService {

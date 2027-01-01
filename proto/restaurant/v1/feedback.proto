@@ -1,0 +1,87 @@
+syntax = "proto3";
+
+package restaurant.v1;
+
+import "buf/validate/validate.proto";
+import "restaurant/v1/common.proto";
+
+// ---------------------------------------------------------------------------
+// Customer ratings (redesign spec §4.3).
+//
+// Every issued bill carries an unguessable Invoice.feedback_token; the receipt's
+// QR opens /rate/?i=<token>. The guest rates food, service and speed (1..5), with
+// an optional comment and phone. One rating per bill.
+//
+// OpenRatingLink and SubmitRating are public (no login): the token is the key.
+// GetRatingsSummary and ListRatings are OWNER/MANAGER only (comments and phones
+// are never shown to other roles).
+//
+// Errors: unknown token (or a cancelled bill) = NOT_FOUND; a second rating for the
+// same bill = ALREADY_HANDLED; a bad score / comment / phone = INVALID(field).
+// ---------------------------------------------------------------------------
+
+message OpenRatingLinkRequest {
+  string token = 1;
+}
+
+// What the public page needs before the guest rates.
+message RatingLink {
+  LocalText restaurant_name = 1;
+  string place = 2; // the bill's table name or takeaway label
+  bool rated = 3;   // this bill has been rated already
+}
+
+message SubmitRatingRequest {
+  string token = 1;
+  int32 food = 2 [(buf.validate.field).int32 = {gte: 1, lte: 5}];
+  int32 service = 3 [(buf.validate.field).int32 = {gte: 1, lte: 5}];
+  int32 speed = 4 [(buf.validate.field).int32 = {gte: 1, lte: 5}];
+  string comment = 5; // <= 500 characters after trimming
+  string phone = 6;   // optional Nepali phone; "" = anonymous
+  Language language = 7;
+}
+
+message SubmitRatingResponse {}
+
+message Rating {
+  string id = 1;
+  string invoice_id = 2;
+  string invoice_number = 3; // the bill's display number
+  int32 food = 4;
+  int32 service = 5;
+  int32 speed = 6;
+  string comment = 7;
+  string phone = 8;          // normalised; "" = anonymous
+  string customer_id = 9;    // the customer with that phone; "" when none
+  Language language = 10;
+  string table = 11;         // the bill's place
+  string waiter_name = 12;   // the order's waiter, else who issued the bill
+  int64 created_at_unix = 13;
+}
+
+// Inclusive unix-second range (reports' RangeRequest convention).
+message RatingsRangeRequest {
+  int64 from_unix = 1;
+  int64 to_unix = 2;
+}
+
+message RatingsSummary {
+  // Means, one decimal; unset with no ratings. avg = mean of the three scores per rating.
+  optional double avg = 1;
+  int32 count = 2;
+  optional double food = 3;
+  optional double service = 4;
+  optional double speed = 5;
+  repeated Rating low = 6; // any score <= 2, newest first
+}
+
+message ListRatingsResponse {
+  repeated Rating ratings = 1; // newest first
+}
+
+service FeedbackService {
+  rpc OpenRatingLink(OpenRatingLinkRequest) returns (RatingLink);                // public
+  rpc SubmitRating(SubmitRatingRequest) returns (SubmitRatingResponse);          // public
+  rpc GetRatingsSummary(RatingsRangeRequest) returns (RatingsSummary);           // OWNER/MANAGER
+  rpc ListRatings(RatingsRangeRequest) returns (ListRatingsResponse);            // OWNER/MANAGER
+}

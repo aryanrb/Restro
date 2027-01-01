@@ -262,8 +262,11 @@ type OrderItem struct {
 	AddedByUserId        string `protobuf:"bytes,16,opt,name=added_by_user_id,json=addedByUserId,proto3" json:"added_by_user_id,omitempty"`                        // who added the line ("" when unknown)
 	InvoiceId            string `protobuf:"bytes,17,opt,name=invoice_id,json=invoiceId,proto3" json:"invoice_id,omitempty"`                                        // invoice the line is billed on; "" when unbilled
 	// (cleared again when that invoice is cancelled)
-	Billed        bool   `protobuf:"varint,18,opt,name=billed,proto3" json:"billed,omitempty"` // invoice_id != ""
-	Source        string `protobuf:"bytes,19,opt,name=source,proto3" json:"source,omitempty"`  // "GUEST" when accepted from a guest order (guest.proto); "" otherwise
+	Billed bool   `protobuf:"varint,18,opt,name=billed,proto3" json:"billed,omitempty"` // invoice_id != ""
+	Source string `protobuf:"bytes,19,opt,name=source,proto3" json:"source,omitempty"`  // "GUEST" when accepted from a guest order (guest.proto); "" otherwise
+	// Table timing: first time the line reached READY / SERVED (kept if it moves on); 0 = not yet.
+	ReadyAtUnix   int64 `protobuf:"varint,20,opt,name=ready_at_unix,json=readyAtUnix,proto3" json:"ready_at_unix,omitempty"`
+	ServedAtUnix  int64 `protobuf:"varint,21,opt,name=served_at_unix,json=servedAtUnix,proto3" json:"served_at_unix,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -431,6 +434,20 @@ func (x *OrderItem) GetSource() string {
 	return ""
 }
 
+func (x *OrderItem) GetReadyAtUnix() int64 {
+	if x != nil {
+		return x.ReadyAtUnix
+	}
+	return 0
+}
+
+func (x *OrderItem) GetServedAtUnix() int64 {
+	if x != nil {
+		return x.ServedAtUnix
+	}
+	return 0
+}
+
 type Order struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -449,6 +466,7 @@ type Order struct {
 	// When a guest tapped Ask for bill (guest.proto); 0 = none. Cleared when staff mark
 	// the alert Done or a bill is issued on the order.
 	BillRequestedAtUnix int64 `protobuf:"varint,14,opt,name=bill_requested_at_unix,json=billRequestedAtUnix,proto3" json:"bill_requested_at_unix,omitempty"`
+	ClosedAtUnix        int64 `protobuf:"varint,15,opt,name=closed_at_unix,json=closedAtUnix,proto3" json:"closed_at_unix,omitempty"` // table timing: when the order closed; 0 = not closed
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -577,6 +595,13 @@ func (x *Order) GetReservationId() string {
 func (x *Order) GetBillRequestedAtUnix() int64 {
 	if x != nil {
 		return x.BillRequestedAtUnix
+	}
+	return 0
+}
+
+func (x *Order) GetClosedAtUnix() int64 {
+	if x != nil {
+		return x.ClosedAtUnix
 	}
 	return 0
 }
@@ -1609,7 +1634,7 @@ const file_restaurant_v1_order_proto_rawDesc = "" +
 	"\x19restaurant/v1/order.proto\x12\rrestaurant.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1arestaurant/v1/common.proto\"m\n" +
 	"\x11OrderItemModifier\x12,\n" +
 	"\x04name\x18\x01 \x01(\v2\x18.restaurant.v1.LocalTextR\x04name\x12*\n" +
-	"\x11price_delta_paisa\x18\x02 \x01(\x03R\x0fpriceDeltaPaisa\"\xea\x05\n" +
+	"\x11price_delta_paisa\x18\x02 \x01(\x03R\x0fpriceDeltaPaisa\"\xb4\x06\n" +
 	"\tOrderItem\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12 \n" +
@@ -1635,8 +1660,10 @@ const file_restaurant_v1_order_proto_rawDesc = "" +
 	"\n" +
 	"invoice_id\x18\x11 \x01(\tR\tinvoiceId\x12\x16\n" +
 	"\x06billed\x18\x12 \x01(\bR\x06billed\x12\x16\n" +
-	"\x06source\x18\x13 \x01(\tR\x06sourceB\x0f\n" +
-	"\r_variant_name\"\x8f\x04\n" +
+	"\x06source\x18\x13 \x01(\tR\x06source\x12\"\n" +
+	"\rready_at_unix\x18\x14 \x01(\x03R\vreadyAtUnix\x12$\n" +
+	"\x0eserved_at_unix\x18\x15 \x01(\x03R\fservedAtUnixB\x0f\n" +
+	"\r_variant_name\"\xb5\x04\n" +
 	"\x05Order\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tclient_id\x18\x02 \x01(\tR\bclientId\x12,\n" +
@@ -1654,7 +1681,8 @@ const file_restaurant_v1_order_proto_rawDesc = "" +
 	"waiterName\x12&\n" +
 	"\x0fcreated_at_unix\x18\f \x01(\x03R\rcreatedAtUnix\x12%\n" +
 	"\x0ereservation_id\x18\r \x01(\tR\rreservationId\x123\n" +
-	"\x16bill_requested_at_unix\x18\x0e \x01(\x03R\x13billRequestedAtUnixB\v\n" +
+	"\x16bill_requested_at_unix\x18\x0e \x01(\x03R\x13billRequestedAtUnix\x12$\n" +
+	"\x0eclosed_at_unix\x18\x0f \x01(\x03R\fclosedAtUnixB\v\n" +
 	"\t_table_id\"\x17\n" +
 	"\x15ListOpenOrdersRequest\"F\n" +
 	"\x16ListOpenOrdersResponse\x12,\n" +

@@ -295,3 +295,18 @@ func TestInvoicePlace(t *testing.T) {
 		t.Fatalf("blank-label counter sale place = %q (%v)", plain.GetPlace(), err)
 	}
 }
+
+// Every bill issued gets its own unguessable rating link token (feedback.proto).
+func TestFeedbackTokenOnIssuedInvoice(t *testing.T) {
+	f := newBillFixture(t)
+	f.openShift(f.owner)
+	a, _ := seedOrder(t, f.owner, f.pool, 1)
+	b, _ := seedOrder(t, f.owner, f.pool, 1)
+	ia, ib := f.payAll(f.owner, a, 15000), f.payAll(f.owner, b, 15000)
+	if len(ia.FeedbackToken) < 24 || ia.FeedbackToken == ib.FeedbackToken {
+		t.Fatalf("tokens %q %q", ia.FeedbackToken, ib.FeedbackToken)
+	}
+	if got := mustGet(t, f, ia.Id).FeedbackToken; got != ia.FeedbackToken {
+		t.Fatalf("get token = %q, want %q", got, ia.FeedbackToken)
+	}
+}

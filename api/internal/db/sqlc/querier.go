@@ -192,6 +192,8 @@ type Querier interface {
 	CreateOrganisation(ctx context.Context, name string) (Organisation, error)
 	CreatePayment(ctx context.Context, arg CreatePaymentParams) (Payment, error)
 	CreatePaymentReport(ctx context.Context, arg CreatePaymentReportParams) (CreatePaymentReportRow, error)
+	// One rating per bill: a second insert for the same invoice inserts nothing.
+	CreateRating(ctx context.Context, arg CreateRatingParams) (int64, error)
 	CreateRepayment(ctx context.Context, arg CreateRepaymentParams) (uuid.UUID, error)
 	// A voided repayment from a closed shift, counted back in the voider's open shift.
 	CreateRepaymentAdjustment(ctx context.Context, arg CreateRepaymentAdjustmentParams) error
@@ -240,6 +242,10 @@ type Querier interface {
 	// Marks the order's table's open Ask for bill alerts done (a bill was issued on it).
 	DoneOrderTableBillAlerts(ctx context.Context, arg DoneOrderTableBillAlertsParams) ([]DoneOrderTableBillAlertsRow, error)
 	ExtendReservationHold(ctx context.Context, arg ExtendReservationHoldParams) error
+	// Customer ratings (feedback.proto). Rating links are global tokens: the public
+	// lookup runs unscoped to learn the bill's restaurant, then everything else acts
+	// for that restaurant.
+	FeedbackInvoiceByToken(ctx context.Context, feedbackToken pgtype.Text) (FeedbackInvoiceByTokenRow, error)
 	// A BOOKED booking (other than exclude_id) holding one of the tables in an overlapping window.
 	FindReservationClash(ctx context.Context, arg FindReservationClashParams) (uuid.UUID, error)
 	// Organisation / restaurant hierarchy and staff memberships (multi-tenancy).
@@ -445,6 +451,8 @@ type Querier interface {
 	ListPurchaseRows(ctx context.Context, arg ListPurchaseRowsParams) ([]ListPurchaseRowsRow, error)
 	// Subscriptions of active users with one of the given ids, with their language.
 	ListPushTargets(ctx context.Context, userIds []uuid.UUID) ([]ListPushTargetsRow, error)
+	// Newest first, within [from, to]; waiter = the order's waiter, else who issued the bill.
+	ListRatingsBetween(ctx context.Context, arg ListRatingsBetweenParams) ([]ListRatingsBetweenRow, error)
 	// Newest first, voided included.
 	ListRepaymentDetails(ctx context.Context, customerID uuid.UUID) ([]ListRepaymentDetailsRow, error)
 	ListReservationsBetween(ctx context.Context, arg ListReservationsBetweenParams) ([]ListReservationsBetweenRow, error)
@@ -512,6 +520,8 @@ type Querier interface {
 	LiveExceptions(ctx context.Context, since time.Time) ([]LiveExceptionsRow, error)
 	// Sent lines (not DRAFT) of the given orders; billed = on an ISSUED bill.
 	LiveItemsOfOrders(ctx context.Context, orderIds []uuid.UUID) ([]LiveItemsOfOrdersRow, error)
+	// Table timing: the order's latest ISSUED bill, and whether it has a confirmed payment.
+	LiveLatestBillOfOrder(ctx context.Context, orderID pgtype.UUID) (LiveLatestBillOfOrderRow, error)
 	// Live view (owner/manager, read-only). Open = OPEN or BILLED (not closed yet).
 	LiveOpenOrders(ctx context.Context) ([]LiveOpenOrdersRow, error)
 	LiveOrderByID(ctx context.Context, id uuid.UUID) (LiveOrderByIDRow, error)
@@ -601,6 +611,7 @@ type Querier interface {
 	QueryAuditLog(ctx context.Context, arg QueryAuditLogParams) ([]AuditLog, error)
 	// Audit rows with actor/approver names and a readable subject for the entity.
 	QueryAuditLogDetail(ctx context.Context, arg QueryAuditLogDetailParams) ([]QueryAuditLogDetailRow, error)
+	RatingExistsForInvoice(ctx context.Context, invoiceID uuid.UUID) (bool, error)
 	// Records the adjustments owed by cancelled bills whose payments were taken in a
 	// shift that had already closed when the bill was cancelled. Each lands in the
 	// canceller's shift that was open at cancelled_at. Idempotent (one row per
@@ -645,7 +656,7 @@ type Querier interface {
 	SetInventoryUnitCost(ctx context.Context, arg SetInventoryUnitCostParams) error
 	SetItemImage(ctx context.Context, arg SetItemImageParams) (MenuItem, error)
 	SetOrderGuestCount(ctx context.Context, arg SetOrderGuestCountParams) error
-	// Moving a line to SENT stamps sent_at (once).
+	// Moving a line to SENT / READY / SERVED stamps sent_at / ready_at / served_at (once).
 	SetOrderItemStatus(ctx context.Context, arg SetOrderItemStatusParams) error
 	// Order lines: what a line was ordered as, for expanding its recipe at send.
 	SetOrderItemStockKeys(ctx context.Context, arg SetOrderItemStockKeysParams) error
@@ -653,6 +664,7 @@ type Querier interface {
 	// an item billed by a concurrent command is never re-assigned.
 	SetOrderItemsInvoice(ctx context.Context, arg SetOrderItemsInvoiceParams) (int64, error)
 	SetOrderReservation(ctx context.Context, arg SetOrderReservationParams) error
+	// Any status but CLOSED clears closed_at (a cancelled bill reopens the order).
 	SetOrderStatus(ctx context.Context, arg SetOrderStatusParams) error
 	// Moves an order to a table (DINE_IN) or off the floor (NULL table -> TAKEAWAY).
 	SetOrderTable(ctx context.Context, arg SetOrderTableParams) error

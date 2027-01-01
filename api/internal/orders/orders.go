@@ -138,6 +138,9 @@ func toOrder(o sqlc.Order, items []sqlc.OrderItem, mods map[uuid.UUID][]sqlc.Ord
 	if o.BillRequestedAt.Valid {
 		out.BillRequestedAtUnix = o.BillRequestedAt.Time.Unix()
 	}
+	if o.ClosedAt.Valid {
+		out.ClosedAtUnix = o.ClosedAt.Time.Unix()
+	}
 	if o.TableID.Valid {
 		s := pgUUIDStr(o.TableID)
 		out.TableId = &s
@@ -168,6 +171,12 @@ func toOrderItem(it sqlc.OrderItem, mods []sqlc.OrderItemModifier) *restaurantv1
 	}
 	if it.SentAt.Valid {
 		oi.SentAtUnix = it.SentAt.Time.Unix()
+	}
+	if it.ReadyAt.Valid {
+		oi.ReadyAtUnix = it.ReadyAt.Time.Unix()
+	}
+	if it.ServedAt.Valid {
+		oi.ServedAtUnix = it.ServedAt.Time.Unix()
 	}
 	oi.AddedByUserId = pgUUIDStr(it.AddedByUserID)
 	oi.InvoiceId = pgUUIDStr(it.InvoiceID)
