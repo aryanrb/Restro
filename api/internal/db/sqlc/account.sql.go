@@ -7,7 +7,112 @@ package sqlc
 
 import (
 	"context"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const codeSendStats = `-- name: CodeSendStats :one
+SELECT
+    count(*) FILTER (WHERE created_at > now() - interval '1 hour')::int AS last_hour,
+    COALESCE(EXTRACT(EPOCH FROM now() - max(created_at)), -1)::float8 AS secs_since_last
+FROM verification_codes
+WHERE email = $1 AND purpose = $2
+`
+
+type CodeSendStatsParams struct {
+	Email   string `json:"email"`
+	Purpose string `json:"purpose"`
+}
+
+type CodeSendStatsRow struct {
+	LastHour      int32   `json:"last_hour"`
+	SecsSinceLast float64 `json:"secs_since_last"`
+}
+
+// How many codes went to (email, purpose) in the last hour, and how many seconds
+// ago the newest was sent (-1 when none ever).
+func (q *Queries) CodeSendStats(ctx context.Context, arg CodeSendStatsParams) (CodeSendStatsRow, error) {
+	row := q.db.QueryRow(ctx, codeSendStats, arg.Email, arg.Purpose)
+	var i CodeSendStatsRow
+	err := row.Scan(&i.LastHour, &i.SecsSinceLast)
+	return i, err
+}
+
+const countCodeAttempt = `-- name: CountCodeAttempt :one
+UPDATE verification_codes
+SET attempts = attempts + 1
+WHERE id = $1 AND used_at IS NULL AND expires_at > now()
+RETURNING id, email, purpose, code_hash, expires_at, attempts, used_at, created_at
+`
+
+// Counts one attempt against a live code before it is checked (so parallel
+// guesses cannot slip under the limit). No row when the code is used/expired.
+func (q *Queries) CountCodeAttempt(ctx context.Context, id uuid.UUID) (VerificationCode, error) {
+	row := q.db.QueryRow(ctx, countCodeAttempt, id)
+	var i VerificationCode
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Purpose,
+		&i.CodeHash,
+		&i.ExpiresAt,
+		&i.Attempts,
+		&i.UsedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const insertTrialClaim = `-- name: InsertTrialClaim :exec
+INSERT INTO trial_claims (kind, value, restaurant_id) VALUES ($1, $2, $3)
+`
+
+type InsertTrialClaimParams struct {
+	Kind         string    `json:"kind"`
+	Value        string    `json:"value"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+}
+
+func (q *Queries) InsertTrialClaim(ctx context.Context, arg InsertTrialClaimParams) error {
+	_, err := q.db.Exec(ctx, insertTrialClaim, arg.Kind, arg.Value, arg.RestaurantID)
+	return err
+}
+
+const insertVerificationCode = `-- name: InsertVerificationCode :one
+INSERT INTO verification_codes (email, purpose, code_hash, expires_at)
+VALUES ($1, $2, $3, now() + make_interval(secs => $4::float8))
+RETURNING id, email, purpose, code_hash, expires_at, attempts, used_at, created_at
+`
+
+type InsertVerificationCodeParams struct {
+	Email    string  `json:"email"`
+	Purpose  string  `json:"purpose"`
+	CodeHash string  `json:"code_hash"`
+	TtlSecs  float64 `json:"ttl_secs"`
+}
+
+func (q *Queries) InsertVerificationCode(ctx context.Context, arg InsertVerificationCodeParams) (VerificationCode, error) {
+	row := q.db.QueryRow(ctx, insertVerificationCode,
+		arg.Email,
+		arg.Purpose,
+		arg.CodeHash,
+		arg.TtlSecs,
+	)
+	var i VerificationCode
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Purpose,
+		&i.CodeHash,
+		&i.ExpiresAt,
+		&i.Attempts,
+		&i.UsedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
 
 const latestVerificationCode = `-- name: LatestVerificationCode :one
 
@@ -19,7 +124,10 @@ type LatestVerificationCodeParams struct {
 	Purpose string `json:"purpose"`
 }
 
-// Signup, verification codes and trial claims (AccountService). Filled in by Task 6.
+// Signup, verification codes and trial claims (AccountService).
+// verification_codes and trial_claims are global (no row-level security); the
+// account service reaches them unscoped or inside the signup transaction.
+// The newest code for (email, purpose): only it is valid.
 func (q *Queries) LatestVerificationCode(ctx context.Context, arg LatestVerificationCodeParams) (VerificationCode, error) {
 	row := q.db.QueryRow(ctx, latestVerificationCode, arg.Email, arg.Purpose)
 	var i VerificationCode
@@ -34,4 +142,95 @@ func (q *Queries) LatestVerificationCode(ctx context.Context, arg LatestVerifica
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const lockAccountKey = `-- name: LockAccountKey :exec
+SELECT pg_advisory_xact_lock(hashtext($1::text))
+`
+
+// Serialises signups / code issues on one email or mobile until the tx ends.
+func (q *Queries) LockAccountKey(ctx context.Context, key string) error {
+	_, err := q.db.Exec(ctx, lockAccountKey, key)
+	return err
+}
+
+const markRestaurantEmailVerified = `-- name: MarkRestaurantEmailVerified :exec
+UPDATE restaurants SET email_verified = true, verify_by = NULL WHERE id = $1
+`
+
+func (q *Queries) MarkRestaurantEmailVerified(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, markRestaurantEmailVerified, id)
+	return err
+}
+
+const restaurantOwnerEmail = `-- name: RestaurantOwnerEmail :one
+SELECT email::text FROM users
+WHERE restaurant_id = $1 AND role = 'OWNER' AND email IS NOT NULL
+ORDER BY created_at LIMIT 1
+`
+
+// The login email of a restaurant's (first) owner: verification codes go there.
+func (q *Queries) RestaurantOwnerEmail(ctx context.Context, restaurantID pgtype.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, restaurantOwnerEmail, restaurantID)
+	var email string
+	err := row.Scan(&email)
+	return email, err
+}
+
+const revokeUserSessions = `-- name: RevokeUserSessions :exec
+UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL
+`
+
+func (q *Queries) RevokeUserSessions(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, revokeUserSessions, userID)
+	return err
+}
+
+const setUserPassword = `-- name: SetUserPassword :exec
+UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1
+`
+
+type SetUserPasswordParams struct {
+	ID           uuid.UUID   `json:"id"`
+	PasswordHash pgtype.Text `json:"password_hash"`
+}
+
+func (q *Queries) SetUserPassword(ctx context.Context, arg SetUserPasswordParams) error {
+	_, err := q.db.Exec(ctx, setUserPassword, arg.ID, arg.PasswordHash)
+	return err
+}
+
+const trialClaimExists = `-- name: TrialClaimExists :one
+SELECT EXISTS (
+    SELECT 1 FROM trial_claims WHERE kind = $1 AND value = $2 AND claimed_at > $3::timestamptz
+)
+`
+
+type TrialClaimExistsParams struct {
+	Kind  string    `json:"kind"`
+	Value string    `json:"value"`
+	Since time.Time `json:"since"`
+}
+
+// Whether (kind, value) started a trial after sqlc.arg(since).
+func (q *Queries) TrialClaimExists(ctx context.Context, arg TrialClaimExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, trialClaimExists, arg.Kind, arg.Value, arg.Since)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const useVerificationCodes = `-- name: UseVerificationCodes :exec
+UPDATE verification_codes SET used_at = now() WHERE email = $1 AND purpose = $2 AND used_at IS NULL
+`
+
+type UseVerificationCodesParams struct {
+	Email   string `json:"email"`
+	Purpose string `json:"purpose"`
+}
+
+// A successful check consumes every code of (email, purpose).
+func (q *Queries) UseVerificationCodes(ctx context.Context, arg UseVerificationCodesParams) error {
+	_, err := q.db.Exec(ctx, useVerificationCodes, arg.Email, arg.Purpose)
+	return err
 }

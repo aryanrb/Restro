@@ -111,7 +111,13 @@ type Querier interface {
 	CloseOrder(ctx context.Context, id uuid.UUID) (int64, error)
 	// The opening note is kept; the close-out note goes in closing_note.
 	CloseShift(ctx context.Context, arg CloseShiftParams) (Shift, error)
+	// How many codes went to (email, purpose) in the last hour, and how many seconds
+	// ago the newest was sent (-1 when none ever).
+	CodeSendStats(ctx context.Context, arg CodeSendStatsParams) (CodeSendStatsRow, error)
 	CountActiveOwners(ctx context.Context, restaurantID pgtype.UUID) (int64, error)
+	// Counts one attempt against a live code before it is checked (so parallel
+	// guesses cannot slip under the limit). No row when the code is used/expired.
+	CountCodeAttempt(ctx context.Context, id uuid.UUID) (VerificationCode, error)
 	// --- pushes ---
 	CountDayAlertPushes(ctx context.Context, arg CountDayAlertPushesParams) (int32, error)
 	CountItemsInCategory(ctx context.Context, categoryID uuid.UUID) (int64, error)
@@ -315,13 +321,18 @@ type Querier interface {
 	InsertStockMovement(ctx context.Context, arg InsertStockMovementParams) (StockMovement, error)
 	// Supplier payments ----------------------------------------------------------------
 	InsertSupplierPayment(ctx context.Context, arg InsertSupplierPaymentParams) (SupplierPayment, error)
+	InsertTrialClaim(ctx context.Context, arg InsertTrialClaimParams) error
 	InsertVariantRecipeLine(ctx context.Context, arg InsertVariantRecipeLineParams) error
+	InsertVerificationCode(ctx context.Context, arg InsertVerificationCodeParams) (VerificationCode, error)
 	InsertWasteEntry(ctx context.Context, arg InsertWasteEntryParams) (WasteEntry, error)
 	InventoryItemHasMovements(ctx context.Context, inventoryItemID uuid.UUID) (bool, error)
 	InventoryItemIDsWithMovements(ctx context.Context) ([]uuid.UUID, error)
 	KdsSetItemsStatus(ctx context.Context, arg KdsSetItemsStatusParams) error
 	LastSupplierPaymentAt(ctx context.Context, supplierID uuid.UUID) (time.Time, error)
-	// Signup, verification codes and trial claims (AccountService). Filled in by Task 6.
+	// Signup, verification codes and trial claims (AccountService).
+	// verification_codes and trial_claims are global (no row-level security); the
+	// account service reaches them unscoped or inside the signup transaction.
+	// The newest code for (email, purpose): only it is valid.
 	LatestVerificationCode(ctx context.Context, arg LatestVerificationCodeParams) (VerificationCode, error)
 	ListActiveUsers(ctx context.Context, restaurantID pgtype.UUID) ([]User, error)
 	// The latest 30 for a viewer (null = owner: everything), oldest first.
@@ -472,6 +483,8 @@ type Querier interface {
 	// Live view (owner/manager, read-only). Open = OPEN or BILLED (not closed yet).
 	LiveOpenOrders(ctx context.Context) ([]LiveOpenOrdersRow, error)
 	LiveOrderByID(ctx context.Context, id uuid.UUID) (LiveOrderByIDRow, error)
+	// Serialises signups / code issues on one email or mobile until the tx ends.
+	LockAccountKey(ctx context.Context, key string) error
 	LockAlerts(ctx context.Context, ids []uuid.UUID) ([]Alert, error)
 	// Locks the account for the billing / repayment transaction, so two tills can't
 	// both use the last of a limit (or repay the same balance twice).
@@ -527,6 +540,7 @@ type Querier interface {
 	// Not an edit: no version bump, so an open edit dialog isn't made stale.
 	MarkReservationConfirmed(ctx context.Context, id uuid.UUID) error
 	MarkReservationReminded(ctx context.Context, id uuid.UUID) error
+	MarkRestaurantEmailVerified(ctx context.Context, id uuid.UUID) error
 	MaxMovementSeq(ctx context.Context) (int64, error)
 	MoveOrderItemsToOrder(ctx context.Context, arg MoveOrderItemsToOrderParams) error
 	NextAreaSort(ctx context.Context) (int32, error)
@@ -572,8 +586,11 @@ type Querier interface {
 	// lockout escalation.
 	ResetPinFailures(ctx context.Context, id uuid.UUID) error
 	ResolveAlert(ctx context.Context, arg ResolveAlertParams) (Alert, error)
+	// The login email of a restaurant's (first) owner: verification codes go there.
+	RestaurantOwnerEmail(ctx context.Context, restaurantID pgtype.UUID) (string, error)
 	RestoreReservation(ctx context.Context, arg RestoreReservationParams) error
 	RevokeSession(ctx context.Context, tokenHash string) error
+	RevokeUserSessions(ctx context.Context, userID uuid.UUID) error
 	// Sales book rows with the issuer's name and the bill's last print (time + who;
 	// 0 / '' when never printed). Tax invoices only unless include_estimates.
 	SalesBookDetail(ctx context.Context, arg SalesBookDetailParams) ([]SalesBookDetailRow, error)
@@ -617,6 +634,7 @@ type Querier interface {
 	SetTableGuestCode(ctx context.Context, arg SetTableGuestCodeParams) (DiningTable, error)
 	SetTableGuestOrdering(ctx context.Context, arg SetTableGuestOrderingParams) (DiningTable, error)
 	SetUserLanguage(ctx context.Context, arg SetUserLanguageParams) (User, error)
+	SetUserPassword(ctx context.Context, arg SetUserPasswordParams) error
 	// An owner/manager PIN reset unlocks immediately and clears the escalation.
 	SetUserPin(ctx context.Context, arg SetUserPinParams) error
 	// On-account amounts billed in the shift (bills cancelled while it was open excluded).
@@ -657,6 +675,8 @@ type Querier interface {
 	TopItemsToday(ctx context.Context, arg TopItemsTodayParams) ([]TopItemsTodayRow, error)
 	// Dashboard: everything owed now (positive balances only).
 	TotalCreditOwed(ctx context.Context) (int64, error)
+	// Whether (kind, value) started a trial after sqlc.arg(since).
+	TrialClaimExists(ctx context.Context, arg TrialClaimExistsParams) (bool, error)
 	UnlinkInvoiceItems(ctx context.Context, invoiceID pgtype.UUID) ([]uuid.UUID, error)
 	UpdateAlertConfig(ctx context.Context, arg UpdateAlertConfigParams) (AlertConfig, error)
 	UpdateArea(ctx context.Context, arg UpdateAreaParams) (Area, error)
@@ -690,6 +710,8 @@ type Querier interface {
 	// A device re-subscribing (or now used by another user) replaces its row.
 	UpsertPushSubscription(ctx context.Context, arg UpsertPushSubscriptionParams) (PushSubscription, error)
 	UpsertStaffGrant(ctx context.Context, arg UpsertStaffGrantParams) error
+	// A successful check consumes every code of (email, purpose).
+	UseVerificationCodes(ctx context.Context, arg UseVerificationCodesParams) error
 	VariantHasOwnRecipe(ctx context.Context, variantID uuid.UUID) (bool, error)
 	VoidOrderItem(ctx context.Context, arg VoidOrderItemParams) error
 	VoidPurchase(ctx context.Context, arg VoidPurchaseParams) error
