@@ -34,7 +34,7 @@ services:
     name: restro-web
     runtime: static
     repo: https://github.com/BsalRbh/POS
-    branch: feat/redesign
+    branch: main
     buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter web build
     staticPublishPath: ./web/out
     buildFilter:
