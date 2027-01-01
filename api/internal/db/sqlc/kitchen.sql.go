@@ -47,7 +47,10 @@ func (q *Queries) BumpStationTicket(ctx context.Context, arg BumpStationTicketPa
 const kdsSetItemsStatus = `-- name: KdsSetItemsStatus :exec
 UPDATE order_items
 SET status = $1,
-    ready_at = CASE WHEN $1::text = 'READY' THEN COALESCE(ready_at, now()) ELSE ready_at END
+    -- Undo (back to SENT/PREPARING) clears ready_at so the real READY is the one timed.
+    ready_at = CASE WHEN $1::text = 'READY' THEN COALESCE(ready_at, now())
+                    WHEN $1::text IN ('SENT', 'PREPARING') THEN NULL
+                    ELSE ready_at END
 WHERE id = ANY($2::uuid[]) AND status = ANY($3::text[])
 `
 

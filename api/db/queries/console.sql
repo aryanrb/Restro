@@ -26,11 +26,11 @@ SELECT r.*,
            (COALESCE(btrim(s.name_en) <> '' AND btrim(s.address) <> '' AND btrim(s.phone) <> ''
                      AND (btrim(s.pan_number) <> '' OR r.no_pan), false))::int
          + ((SELECT count(*) FROM menu_items m WHERE m.restaurant_id = r.id AND m.active) >= 5)::int
-         + (EXISTS (SELECT 1 FROM dining_tables t WHERE t.restaurant_id = r.id AND t.active))::int
+         + (EXISTS (SELECT 1 FROM dining_tables t WHERE t.restaurant_id = r.id))::int
          + (EXISTS (SELECT 1 FROM users u WHERE u.restaurant_id = r.id AND u.active
-                    AND u.role <> 'OWNER' AND u.pin_hash IS NOT NULL))::int
+                    AND u.role <> 'OWNER' AND COALESCE(u.pin_hash, '') <> ''))::int
          + r.printer_tested::int
-         + (COALESCE(s.qr_fonepay_url <> '' OR s.qr_other_url <> '', false) OR r.cash_only)::int
+         + (COALESCE(btrim(s.qr_fonepay_url) <> '' OR btrim(s.qr_other_url) <> '', false) OR r.cash_only)::int
          + (EXISTS (SELECT 1 FROM invoices i WHERE i.restaurant_id = r.id AND i.status = 'ISSUED'))::int
        )::int AS checklist_done
 FROM r

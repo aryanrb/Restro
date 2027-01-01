@@ -29,6 +29,8 @@ var blocked = map[string]bool{
 	restaurantv1connect.BillingServiceRecordPaymentProcedure:      true,
 	restaurantv1connect.BillingServiceCounterSaleProcedure:        true,
 	restaurantv1connect.GuestDeskServiceAcceptGuestOrderProcedure: true,
+	// Seating a booking opens a new order.
+	restaurantv1connect.ReservationServiceSeatReservationProcedure: true,
 }
 
 // PauseInterceptor rejects the blocked procedures with SUBSCRIPTION_PAUSED when

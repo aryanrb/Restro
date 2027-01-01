@@ -61,3 +61,31 @@ func TestTimestampsOnStatusChange(t *testing.T) {
 		t.Fatal("ready_at moved when the line was served")
 	}
 }
+
+// Undoing READY on the kitchen screen (READY → PREPARING) clears ready_at, so the
+// real READY later is the one that counts.
+func TestUndoReadyClearsReadyAt(t *testing.T) {
+	f := newFixture(t)
+	ctx := f.as(auth.RoleWaiter)
+	ocid := f.newOrder(ctx, restaurantv1.OrderType_ORDER_TYPE_DINE_IN)
+	ids := f.addSent(ctx, ocid, 1)
+	uids := []uuid.UUID{uuid.MustParse(ids[0])}
+	set := func(status string, from ...string) {
+		t.Helper()
+		if err := f.q.KdsSetItemsStatus(dbtest.Ctx(), sqlc.KdsSetItemsStatusParams{Status: status, Ids: uids, FromStatus: from}); err != nil {
+			t.Fatalf("%s: %v", status, err)
+		}
+	}
+	set("READY", "SENT", "PREPARING")
+	if f.get(ctx, ocid).Items[0].ReadyAtUnix == 0 {
+		t.Fatal("READY not stamped")
+	}
+	set("PREPARING", "READY")
+	if got := f.get(ctx, ocid).Items[0].ReadyAtUnix; got != 0 {
+		t.Fatalf("ready_at kept after undo: %d", got)
+	}
+	set("READY", "PREPARING")
+	if f.get(ctx, ocid).Items[0].ReadyAtUnix == 0 {
+		t.Fatal("READY after undo not stamped")
+	}
+}

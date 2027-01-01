@@ -19,7 +19,10 @@ SELECT * FROM order_items WHERE id = ANY(@ids::uuid[]);
 -- name: KdsSetItemsStatus :exec
 UPDATE order_items
 SET status = @status,
-    ready_at = CASE WHEN @status::text = 'READY' THEN COALESCE(ready_at, now()) ELSE ready_at END
+    -- Undo (back to SENT/PREPARING) clears ready_at so the real READY is the one timed.
+    ready_at = CASE WHEN @status::text = 'READY' THEN COALESCE(ready_at, now())
+                    WHEN @status::text IN ('SENT', 'PREPARING') THEN NULL
+                    ELSE ready_at END
 WHERE id = ANY(@ids::uuid[]) AND status = ANY(@from_status::text[]);
 
 -- name: BumpStationTicket :many
