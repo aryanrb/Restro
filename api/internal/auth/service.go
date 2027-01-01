@@ -173,43 +173,104 @@ func (s *Service) ResolveActor(ctx context.Context, sessionToken, deviceToken st
 // the writes act for it. Operator logins are not written to audit_log (a
 // restaurant's log); they are logged instead.
 func (s *Service) issueSession(ctx context.Context, u sqlc.User, deviceID pgtype.UUID) (string, *connecterr.Error) {
-	userID := u.ID
-	operator := !u.RestaurantID.Valid
+	return s.issueSessionVia(ctx, u, deviceID, "")
+}
+
+func (s *Service) issueSessionVia(ctx context.Context, u sqlc.User, deviceID pgtype.UUID, via string) (string, *connecterr.Error) {
 	ctx = userScope(ctx, u)
-	token, err := newToken()
-	if err != nil {
-		return "", s.internal("new token", err)
-	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return "", s.internal("begin", err)
 	}
 	defer tx.Rollback(ctx)
-	q := s.q.WithTx(tx)
+	token, cerr := s.createSession(ctx, s.q.WithTx(tx), u, deviceID, via)
+	if cerr != nil {
+		return "", cerr
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", s.internal("commit", err)
+	}
+	return token, nil
+}
 
+// createSession writes the session, clears PIN failures and audits the login on
+// q (the caller's transaction, acting for u's restaurant). via ("signup",
+// "google"...) is recorded in the audit row when set.
+func (s *Service) createSession(ctx context.Context, q *sqlc.Queries, u sqlc.User, deviceID pgtype.UUID, via string) (string, *connecterr.Error) {
+	token, err := newToken()
+	if err != nil {
+		return "", s.internal("new token", err)
+	}
 	if _, err := q.CreateSession(ctx, sqlc.CreateSessionParams{
 		TokenHash:    hashToken(token),
-		UserID:       userID,
+		UserID:       u.ID,
 		DeviceID:     deviceID,
 		ExpiresAt:    time.Now().Add(sessionTTL),
 		RestaurantID: u.RestaurantID,
 	}); err != nil {
 		return "", s.internal("create session", err)
 	}
-	if err := q.ResetPinFailures(ctx, userID); err != nil {
+	if err := q.ResetPinFailures(ctx, u.ID); err != nil {
 		return "", s.internal("reset pin failures", err)
 	}
-	if operator {
-		s.log.Info("operator login", zap.String("user", userID.String()))
-	} else if err := hook.Insert(ctx, q, sqlc.InsertAuditParams{
-		ActorUserID: puuid(userID), Action: "login", Entity: "user", EntityID: ptext(userID.String()), DeviceLabel: ptextOpt(DeviceLabel(ctx)),
+	if !u.RestaurantID.Valid {
+		s.log.Info("operator login", zap.String("user", u.ID.String()), zap.String("via", via))
+		return token, nil
+	}
+	var after []byte
+	if via != "" {
+		after = auditJSON(map[string]any{"via": via})
+	}
+	if err := hook.Insert(ctx, q, sqlc.InsertAuditParams{
+		ActorUserID: puuid(u.ID), Action: "login", Entity: "user", EntityID: ptext(u.ID.String()), After: after, DeviceLabel: ptextOpt(DeviceLabel(ctx)),
 	}); err != nil {
 		return "", s.internal("audit login", err)
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return "", s.internal("commit", err)
+	return token, nil
+}
+
+// IssueSessionTx logs u in inside the caller's transaction q (which must act for
+// u's home restaurant): session row, PIN-failure reset and a login audit row
+// (after = {"via": via} when via is set). deviceID may be NULL. Returns the raw
+// session token for the cookie. Used by AccountService signup.
+func (s *Service) IssueSessionTx(ctx context.Context, q *sqlc.Queries, u sqlc.User, deviceID pgtype.UUID, via string) (string, error) {
+	token, cerr := s.createSession(ctx, q, u, deviceID, via)
+	if cerr != nil {
+		return "", cerr
 	}
 	return token, nil
+}
+
+// IssueSession logs u in with its own transaction (no device), as a password
+// login does. Used by AccountService's Google login.
+func (s *Service) IssueSession(ctx context.Context, u sqlc.User, via string) (string, error) {
+	token, cerr := s.issueSessionVia(ctx, u, pgtype.UUID{}, via)
+	if cerr != nil {
+		return "", cerr
+	}
+	return token, nil
+}
+
+// EnrollDeviceTx enrols a shared PIN-login device for restaurantID inside the
+// caller's transaction q (acting for that restaurant), audited as actorUserID.
+// Returns the device and its raw token for the rm_device cookie. Used by
+// AccountService signup ("Owner's device").
+func (s *Service) EnrollDeviceTx(ctx context.Context, q *sqlc.Queries, restaurantID, actorUserID uuid.UUID, label string) (sqlc.Device, string, error) {
+	token, err := newToken()
+	if err != nil {
+		return sqlc.Device{}, "", s.internal("new device token", err)
+	}
+	d, err := q.CreateDevice(ctx, sqlc.CreateDeviceParams{TokenHash: hashToken(token), Label: label, RestaurantID: puuidOpt(restaurantID)})
+	if err != nil {
+		return sqlc.Device{}, "", s.internal("create device", err)
+	}
+	if err := hook.Insert(ctx, q, sqlc.InsertAuditParams{
+		ActorUserID: puuid(actorUserID), Action: "device.enroll", Entity: "device",
+		EntityID: ptext(d.ID.String()), After: auditJSON(map[string]any{"label": label}), DeviceLabel: ptext(label),
+	}); err != nil {
+		return sqlc.Device{}, "", s.internal("audit device enroll", err)
+	}
+	return d, token, nil
 }
 
 // PasswordLogin validates an email or username + password and issues a session.
@@ -374,10 +435,6 @@ func (s *Service) EnrollDevice(ctx context.Context, actor *Actor, label string) 
 		return sqlc.Device{}, "", connecterr.NotAllowed("only owners and managers can enrol a device")
 	}
 	ctx = tenant.WithRestaurant(ctx, actor.restaurant())
-	token, err := newToken()
-	if err != nil {
-		return sqlc.Device{}, "", s.internal("new device token", err)
-	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return sqlc.Device{}, "", s.internal("begin", err)
@@ -385,15 +442,9 @@ func (s *Service) EnrollDevice(ctx context.Context, actor *Actor, label string) 
 	defer tx.Rollback(ctx)
 	q := s.q.WithTx(tx)
 
-	d, err := q.CreateDevice(ctx, sqlc.CreateDeviceParams{TokenHash: hashToken(token), Label: label, RestaurantID: puuidOpt(actor.restaurant())})
+	d, token, err := s.EnrollDeviceTx(ctx, q, actor.restaurant(), actor.User.ID, label)
 	if err != nil {
-		return sqlc.Device{}, "", s.internal("create device", err)
-	}
-	if err := hook.Insert(ctx, q, sqlc.InsertAuditParams{
-		ActorUserID: puuid(actor.User.ID), Action: "device.enroll", Entity: "device",
-		EntityID: ptext(d.ID.String()), After: auditJSON(map[string]any{"label": label}), DeviceLabel: ptext(label),
-	}); err != nil {
-		return sqlc.Device{}, "", s.internal("audit device enroll", err)
+		return sqlc.Device{}, "", err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return sqlc.Device{}, "", s.internal("commit", err)

@@ -24,6 +24,8 @@ Resume rule: a task is done only when its box is ticked here **and** its commit 
 - [x] Task 4 — Contracts and schema for the four signup services (skeletons)
 - [x] Task 5 — SubscriptionService + pause enforcement
 - [ ] Task 6 — AccountService (signup, verify, reset, Google)
+- [ ] Task 5 — SubscriptionService + pause enforcement
+- [x] Task 6 — AccountService (signup, verify, reset, Google)
 - [ ] Task 7 — SetupService (checklist)
 - [ ] Task 8 — ConsoleService (Restro operators)
 - [ ] Task 9 — Web app: real adapters, switch signup on in real mode, real-server e2e
@@ -338,3 +340,13 @@ Repo: `restaurant-management` (branch `feat/signup-backend`), dir `web/`.
 - Task 5: Ruling: blocked procedures are every OrderService mutation (CreateOrder, AddItems, SendItems, VoidItem, MarkServed, TransferTable, MergeTables, SetGuestCount), BillingService IssueBill/IssueFullBill/SplitByItem/RecordPayment/CounterSale (there is no "PayBill"), GuestDeskService AcceptGuestOrder; CancelInvoice, MarkPrinted, previews and all reads stay open; public `SubmitGuestOrder` checks in `guest.SubmitOrder` right after `enter` — cost if wrong: edit the `blocked` map.
 - Task 5: Ruling: `subscription.Load(ctx, q)` reads the restaurant from `tenant.RestaurantID(ctx)` (console: `tenant.WithRestaurant(ctx, id)` then Load); `grace_ends_at` is sent only while GRACE and `verify_by` only while unverified; exported helpers `IsPaused(r)` and `PausedError()` for other packages — cost if wrong: none.
 - Task 5: Ruling: `TestSignupServicesMounted` no longer expects 501 from SubscriptionService; it checks GetSubscription answers 401 logged out (still proves it is mounted) — merge note: Tasks 6–8 edit the same map — cost if wrong: trivial merge conflict.
+- Task 6: Ruling: verification codes expire after **30 minutes** (mock's `CODE_TTL_MS`), not the 15 the plan text guessed — the plan says "match mock's expiry constant" — cost if wrong: one constant.
+- Task 6: Ruling: an email that is already registered is `ALREADY_USED_TRIAL` (field `email`), following the plan/spec §5.1, although the mock answers `DUPLICATE` — cost if wrong: one error constructor; the web must accept both until the mock is aligned.
+- Task 6: Ruling: a password-reset request that hits the rate limit (60 s / 5 per hour) succeeds silently without sending, so the limit cannot reveal whether an account exists — cost if wrong: none.
+- Task 6: Ruling: the 5th wrong code answers `TOO_MANY` (the first four `INVALID` field `code`), and every later attempt on that code — even the right one — is `TOO_MANY` until a new code is issued (ResendCode / a new reset request); the attempt is counted and committed before the comparison — cost if wrong: one comparison in `checkCode`.
+- Task 6: Ruling: VerifyEmail/ResendCode work for any logged-in member of the restaurant (RequireActor) and use the restaurant's first OWNER's email, not only the owner's session — cost if wrong: swap to RequireRole(OWNER).
+- Task 6: Ruling: GoogleLogin and password reset accept any **active** user with that email (operators and emailed managers included), not only restaurant owners as the mock does; unknown/inactive → NOT_FOUND (Google) / silent OK (reset request) / INVALID `code` (ResetPassword) — cost if wrong: add a role filter.
+- Task 6: Ruling: an email or mobile claim is checked over the last 12 months, and an existing user with the email is ALREADY_USED_TRIAL forever; a Google signup also claims `GOOGLE:<sub>` (second signup → ALREADY_USED_TRIAL field `id_token`); a Google signup's owner name is the Google profile name, else the email's local part — cost if wrong: small.
+- Task 6: Ruling: password reset, email verification and Google login write no `audit_log` row (Google login gets the normal login audit with `via = "google"`, signup `via = "signup"`/`"google signup"`) — they are account events, not restaurant mutations — cost if wrong: add audit inserts in the same tx.
+- Task 6: Ruling: code mail is sent after commit and a send failure is logged, not returned (the user can resend); `account.New` gained a `*zap.Logger` and `account.NewHandler(svc, secure, crossSite)` the cookie flags — cost if wrong: none.
+- Task 6: Ruling: tests were written after the implementation in the resumed session (not seen failing first) — cost if wrong: none observed; all nine target the plan's behaviours.
