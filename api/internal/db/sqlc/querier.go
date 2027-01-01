@@ -71,7 +71,7 @@ type Querier interface {
 	// cash takings − cash adjustments, by the same rules as ShiftPaymentTotals.
 	AnalyticsClosedShifts(ctx context.Context, arg AnalyticsClosedShiftsParams) ([]AnalyticsClosedShiftsRow, error)
 	// Summary store ---------------------------------------------------------------
-	AnalyticsDaysIn(ctx context.Context, arg AnalyticsDaysInParams) ([]AnalyticsDay, error)
+	AnalyticsDaysIn(ctx context.Context, arg AnalyticsDaysInParams) ([]AnalyticsDaysInRow, error)
 	AnalyticsDirtyDaysIn(ctx context.Context, arg AnalyticsDirtyDaysInParams) ([]pgtype.Date, error)
 	// First instant with any bill or order; 0 when there is none.
 	AnalyticsFirstActivityUnix(ctx context.Context) (int64, error)
@@ -399,6 +399,8 @@ type Querier interface {
 	// Newest first, voided included.
 	ListRepaymentDetails(ctx context.Context, customerID uuid.UUID) ([]ListRepaymentDetailsRow, error)
 	ListReservationsBetween(ctx context.Context, arg ListReservationsBetweenParams) ([]ListReservationsBetweenRow, error)
+	// Every restaurant, for background jobs that run once per restaurant.
+	ListRestaurantIDs(ctx context.Context) ([]uuid.UUID, error)
 	// Restaurants a user may work at, via their memberships.
 	ListRestaurantsForUser(ctx context.Context, userID uuid.UUID) ([]Restaurant, error)
 	// A row is either a cancelled bill's payment (invoice fields set) or a voided
@@ -568,6 +570,9 @@ type Querier interface {
 	SalesBookDetail(ctx context.Context, arg SalesBookDetailParams) ([]SalesBookDetailRow, error)
 	SaveAnalyticsSettings(ctx context.Context, arg SaveAnalyticsSettingsParams) (SaveAnalyticsSettingsRow, error)
 	SaveReservationSettings(ctx context.Context, arg SaveReservationSettingsParams) (ReservationSetting, error)
+	// The per-restaurant singleton and counter rows of a new restaurant. Runs inside
+	// the creating transaction, after SetRestaurantScope (restaurant_id defaults from it).
+	SeedRestaurantRows(ctx context.Context, name string) error
 	Set86(ctx context.Context, arg Set86Params) error
 	SetCountLine(ctx context.Context, arg SetCountLineParams) (int64, error)
 	SetCountLineResult(ctx context.Context, arg SetCountLineResultParams) error
@@ -591,6 +596,8 @@ type Querier interface {
 	SetReservationCancelled(ctx context.Context, arg SetReservationCancelledParams) error
 	SetReservationNoShow(ctx context.Context, arg SetReservationNoShowParams) error
 	SetReservationSeated(ctx context.Context, arg SetReservationSeatedParams) error
+	// Acts for a restaurant until the end of the current transaction.
+	SetRestaurantScope(ctx context.Context, restaurantID string) error
 	SetSettingsGuestOrdering(ctx context.Context, guestOrdering bool) (Setting, error)
 	// Images are not part of the settings form, so they do not bump version.
 	SetSettingsLogo(ctx context.Context, logoUrl string) (Setting, error)

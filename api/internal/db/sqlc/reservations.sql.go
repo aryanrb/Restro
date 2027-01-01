@@ -189,7 +189,7 @@ func (q *Queries) FindReservationClash(ctx context.Context, arg FindReservationC
 }
 
 const getReservationByRequestID = `-- name: GetReservationByRequestID :one
-SELECT id, request_id, customer_id, party_size, starts_at, duration_min, area_id, table_ids, whole_area, status, source, notes, order_id, seated_at, seated_by_user_id, cancel_reason, cancelled_at, cancelled_by_user_id, no_show_at, no_show_by_user_id, confirmed_at, reminded_at, hold_extended_min, created_by_user_id, created_at, updated_by_user_id, updated_at, version FROM reservations WHERE request_id = $1
+SELECT id, request_id, customer_id, party_size, starts_at, duration_min, area_id, table_ids, whole_area, status, source, notes, order_id, seated_at, seated_by_user_id, cancel_reason, cancelled_at, cancelled_by_user_id, no_show_at, no_show_by_user_id, confirmed_at, reminded_at, hold_extended_min, created_by_user_id, created_at, updated_by_user_id, updated_at, version, restaurant_id FROM reservations WHERE request_id = $1
 `
 
 func (q *Queries) GetReservationByRequestID(ctx context.Context, requestID uuid.UUID) (Reservation, error) {
@@ -224,13 +224,14 @@ func (q *Queries) GetReservationByRequestID(ctx context.Context, requestID uuid.
 		&i.UpdatedByUserID,
 		&i.UpdatedAt,
 		&i.Version,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getReservationSettings = `-- name: GetReservationSettings :one
 
-SELECT id, enabled, duration_min, large_party_size, large_duration_min, hold_before_min, grace_min, release_after_min, updated_at FROM reservation_settings WHERE id
+SELECT id, enabled, duration_min, large_party_size, large_duration_min, hold_before_min, grace_min, release_after_min, updated_at, restaurant_id FROM reservation_settings WHERE restaurant_id = app_restaurant_id()
 `
 
 // Reservations (table bookings). Business rules live in internal/reservations.
@@ -247,12 +248,13 @@ func (q *Queries) GetReservationSettings(ctx context.Context) (ReservationSettin
 		&i.GraceMin,
 		&i.ReleaseAfterMin,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getReservationView = `-- name: GetReservationView :one
-SELECT r.id, r.request_id, r.customer_id, r.party_size, r.starts_at, r.duration_min, r.area_id, r.table_ids, r.whole_area, r.status, r.source, r.notes, r.order_id, r.seated_at, r.seated_by_user_id, r.cancel_reason, r.cancelled_at, r.cancelled_by_user_id, r.no_show_at, r.no_show_by_user_id, r.confirmed_at, r.reminded_at, r.hold_extended_min, r.created_by_user_id, r.created_at, r.updated_by_user_id, r.updated_at, r.version, c.name AS customer_name, c.phone AS customer_phone
+SELECT r.id, r.request_id, r.customer_id, r.party_size, r.starts_at, r.duration_min, r.area_id, r.table_ids, r.whole_area, r.status, r.source, r.notes, r.order_id, r.seated_at, r.seated_by_user_id, r.cancel_reason, r.cancelled_at, r.cancelled_by_user_id, r.no_show_at, r.no_show_by_user_id, r.confirmed_at, r.reminded_at, r.hold_extended_min, r.created_by_user_id, r.created_at, r.updated_by_user_id, r.updated_at, r.version, r.restaurant_id, c.name AS customer_name, c.phone AS customer_phone
 FROM reservations r JOIN customers c ON c.id = r.customer_id
 WHERE r.id = $1
 `
@@ -295,6 +297,7 @@ func (q *Queries) GetReservationView(ctx context.Context, id uuid.UUID) (GetRese
 		&i.Reservation.UpdatedByUserID,
 		&i.Reservation.UpdatedAt,
 		&i.Reservation.Version,
+		&i.Reservation.RestaurantID,
 		&i.CustomerName,
 		&i.CustomerPhone,
 	)
@@ -309,7 +312,7 @@ INSERT INTO reservations (
     $1, $2, $3, $4, $5, $6, $7::uuid[], $8,
     $9, $10, $11, $11
 )
-RETURNING id, request_id, customer_id, party_size, starts_at, duration_min, area_id, table_ids, whole_area, status, source, notes, order_id, seated_at, seated_by_user_id, cancel_reason, cancelled_at, cancelled_by_user_id, no_show_at, no_show_by_user_id, confirmed_at, reminded_at, hold_extended_min, created_by_user_id, created_at, updated_by_user_id, updated_at, version
+RETURNING id, request_id, customer_id, party_size, starts_at, duration_min, area_id, table_ids, whole_area, status, source, notes, order_id, seated_at, seated_by_user_id, cancel_reason, cancelled_at, cancelled_by_user_id, no_show_at, no_show_by_user_id, confirmed_at, reminded_at, hold_extended_min, created_by_user_id, created_at, updated_by_user_id, updated_at, version, restaurant_id
 `
 
 type InsertReservationParams struct {
@@ -370,6 +373,7 @@ func (q *Queries) InsertReservation(ctx context.Context, arg InsertReservationPa
 		&i.UpdatedByUserID,
 		&i.UpdatedAt,
 		&i.Version,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -411,7 +415,7 @@ func (q *Queries) ListBookingCustomers(ctx context.Context) ([]ListBookingCustom
 }
 
 const listCustomerReservations = `-- name: ListCustomerReservations :many
-SELECT r.id, r.request_id, r.customer_id, r.party_size, r.starts_at, r.duration_min, r.area_id, r.table_ids, r.whole_area, r.status, r.source, r.notes, r.order_id, r.seated_at, r.seated_by_user_id, r.cancel_reason, r.cancelled_at, r.cancelled_by_user_id, r.no_show_at, r.no_show_by_user_id, r.confirmed_at, r.reminded_at, r.hold_extended_min, r.created_by_user_id, r.created_at, r.updated_by_user_id, r.updated_at, r.version, c.name AS customer_name, c.phone AS customer_phone
+SELECT r.id, r.request_id, r.customer_id, r.party_size, r.starts_at, r.duration_min, r.area_id, r.table_ids, r.whole_area, r.status, r.source, r.notes, r.order_id, r.seated_at, r.seated_by_user_id, r.cancel_reason, r.cancelled_at, r.cancelled_by_user_id, r.no_show_at, r.no_show_by_user_id, r.confirmed_at, r.reminded_at, r.hold_extended_min, r.created_by_user_id, r.created_at, r.updated_by_user_id, r.updated_at, r.version, r.restaurant_id, c.name AS customer_name, c.phone AS customer_phone
 FROM reservations r JOIN customers c ON c.id = r.customer_id
 WHERE r.customer_id = $1
 ORDER BY r.starts_at DESC
@@ -461,6 +465,7 @@ func (q *Queries) ListCustomerReservations(ctx context.Context, customerID uuid.
 			&i.Reservation.UpdatedByUserID,
 			&i.Reservation.UpdatedAt,
 			&i.Reservation.Version,
+			&i.Reservation.RestaurantID,
 			&i.CustomerName,
 			&i.CustomerPhone,
 		); err != nil {
@@ -475,7 +480,7 @@ func (q *Queries) ListCustomerReservations(ctx context.Context, customerID uuid.
 }
 
 const listReservationsBetween = `-- name: ListReservationsBetween :many
-SELECT r.id, r.request_id, r.customer_id, r.party_size, r.starts_at, r.duration_min, r.area_id, r.table_ids, r.whole_area, r.status, r.source, r.notes, r.order_id, r.seated_at, r.seated_by_user_id, r.cancel_reason, r.cancelled_at, r.cancelled_by_user_id, r.no_show_at, r.no_show_by_user_id, r.confirmed_at, r.reminded_at, r.hold_extended_min, r.created_by_user_id, r.created_at, r.updated_by_user_id, r.updated_at, r.version, c.name AS customer_name, c.phone AS customer_phone
+SELECT r.id, r.request_id, r.customer_id, r.party_size, r.starts_at, r.duration_min, r.area_id, r.table_ids, r.whole_area, r.status, r.source, r.notes, r.order_id, r.seated_at, r.seated_by_user_id, r.cancel_reason, r.cancelled_at, r.cancelled_by_user_id, r.no_show_at, r.no_show_by_user_id, r.confirmed_at, r.reminded_at, r.hold_extended_min, r.created_by_user_id, r.created_at, r.updated_by_user_id, r.updated_at, r.version, r.restaurant_id, c.name AS customer_name, c.phone AS customer_phone
 FROM reservations r JOIN customers c ON c.id = r.customer_id
 WHERE r.starts_at >= $1 AND r.starts_at < $2
 ORDER BY r.starts_at, r.created_at
@@ -530,6 +535,7 @@ func (q *Queries) ListReservationsBetween(ctx context.Context, arg ListReservati
 			&i.Reservation.UpdatedByUserID,
 			&i.Reservation.UpdatedAt,
 			&i.Reservation.Version,
+			&i.Reservation.RestaurantID,
 			&i.CustomerName,
 			&i.CustomerPhone,
 		); err != nil {
@@ -544,7 +550,7 @@ func (q *Queries) ListReservationsBetween(ctx context.Context, arg ListReservati
 }
 
 const lockReservation = `-- name: LockReservation :one
-SELECT id, request_id, customer_id, party_size, starts_at, duration_min, area_id, table_ids, whole_area, status, source, notes, order_id, seated_at, seated_by_user_id, cancel_reason, cancelled_at, cancelled_by_user_id, no_show_at, no_show_by_user_id, confirmed_at, reminded_at, hold_extended_min, created_by_user_id, created_at, updated_by_user_id, updated_at, version FROM reservations WHERE id = $1 FOR UPDATE
+SELECT id, request_id, customer_id, party_size, starts_at, duration_min, area_id, table_ids, whole_area, status, source, notes, order_id, seated_at, seated_by_user_id, cancel_reason, cancelled_at, cancelled_by_user_id, no_show_at, no_show_by_user_id, confirmed_at, reminded_at, hold_extended_min, created_by_user_id, created_at, updated_by_user_id, updated_at, version, restaurant_id FROM reservations WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockReservation(ctx context.Context, id uuid.UUID) (Reservation, error) {
@@ -579,6 +585,7 @@ func (q *Queries) LockReservation(ctx context.Context, id uuid.UUID) (Reservatio
 		&i.UpdatedByUserID,
 		&i.UpdatedAt,
 		&i.Version,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -665,8 +672,8 @@ const saveReservationSettings = `-- name: SaveReservationSettings :one
 UPDATE reservation_settings
 SET enabled = $1, duration_min = $2, large_party_size = $3, large_duration_min = $4,
     hold_before_min = $5, grace_min = $6, release_after_min = $7, updated_at = now()
-WHERE id
-RETURNING id, enabled, duration_min, large_party_size, large_duration_min, hold_before_min, grace_min, release_after_min, updated_at
+WHERE restaurant_id = app_restaurant_id()
+RETURNING id, enabled, duration_min, large_party_size, large_duration_min, hold_before_min, grace_min, release_after_min, updated_at, restaurant_id
 `
 
 type SaveReservationSettingsParams struct {
@@ -700,6 +707,7 @@ func (q *Queries) SaveReservationSettings(ctx context.Context, arg SaveReservati
 		&i.GraceMin,
 		&i.ReleaseAfterMin,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }

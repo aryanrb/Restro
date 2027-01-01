@@ -114,7 +114,7 @@ SELECT day, summary, built_at FROM analytics_days WHERE day BETWEEN @from_day AN
 
 -- name: UpsertAnalyticsDay :exec
 INSERT INTO analytics_days (day, summary, built_at) VALUES ($1, $2, now())
-ON CONFLICT (day) DO UPDATE SET summary = EXCLUDED.summary, built_at = EXCLUDED.built_at;
+ON CONFLICT (restaurant_id, day) DO UPDATE SET summary = EXCLUDED.summary, built_at = EXCLUDED.built_at;
 
 -- name: DeleteAnalyticsDaysIn :exec
 DELETE FROM analytics_days WHERE day BETWEEN @from_day AND @to_day;
@@ -157,9 +157,9 @@ DELETE FROM calendar_events WHERE id = $1;
 -- Settings --------------------------------------------------------------------
 
 -- name: GetAnalyticsSettings :one
-SELECT managers_see_staff, highlight_rules FROM analytics_settings WHERE id;
+SELECT managers_see_staff, highlight_rules FROM analytics_settings WHERE restaurant_id = app_restaurant_id();
 
 -- name: SaveAnalyticsSettings :one
 UPDATE analytics_settings SET managers_see_staff = @managers_see_staff, highlight_rules = @highlight_rules, updated_at = now()
-WHERE id
+WHERE restaurant_id = app_restaurant_id()
 RETURNING managers_see_staff, highlight_rules;

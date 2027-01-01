@@ -1,7 +1,7 @@
 -- Gap-free number allocation: the ON CONFLICT ... DO UPDATE locks the counter row.
 -- name: AllocateInvoiceNumber :one
 INSERT INTO invoice_counters (fiscal_year, mode, next_number) VALUES ($1, $2, 2)
-ON CONFLICT (fiscal_year, mode) DO UPDATE SET next_number = invoice_counters.next_number + 1
+ON CONFLICT (restaurant_id, fiscal_year, mode) DO UPDATE SET next_number = invoice_counters.next_number + 1
 RETURNING next_number - 1 AS number;
 
 -- name: CreateInvoice :one

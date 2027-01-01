@@ -1,13 +1,13 @@
 -- Reservations (table bookings). Business rules live in internal/reservations.
 
 -- name: GetReservationSettings :one
-SELECT * FROM reservation_settings WHERE id;
+SELECT * FROM reservation_settings WHERE restaurant_id = app_restaurant_id();
 
 -- name: SaveReservationSettings :one
 UPDATE reservation_settings
 SET enabled = $1, duration_min = $2, large_party_size = $3, large_duration_min = $4,
     hold_before_min = $5, grace_min = $6, release_after_min = $7, updated_at = now()
-WHERE id
+WHERE restaurant_id = app_restaurant_id()
 RETURNING *;
 
 -- Serialises booking writes so two overlapping bookings can't both pass the clash check.

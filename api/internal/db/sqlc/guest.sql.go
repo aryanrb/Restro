@@ -64,7 +64,7 @@ const createGuestRequest = `-- name: CreateGuestRequest :one
 INSERT INTO guest_requests (table_id, kind, request_id, lines)
 VALUES ($1, $2, $3, $4)
 ON CONFLICT DO NOTHING
-RETURNING id, table_id, kind, status, request_id, lines, reject_reason, order_id, handled_by_user_id, handled_at, created_at
+RETURNING id, table_id, kind, status, request_id, lines, reject_reason, order_id, handled_by_user_id, handled_at, created_at, restaurant_id
 `
 
 type CreateGuestRequestParams struct {
@@ -94,6 +94,7 @@ func (q *Queries) CreateGuestRequest(ctx context.Context, arg CreateGuestRequest
 		&i.HandledByUserID,
 		&i.HandledAt,
 		&i.CreatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -136,7 +137,7 @@ func (q *Queries) DoneOrderTableBillAlerts(ctx context.Context, arg DoneOrderTab
 }
 
 const getGuestOrderByRequestID = `-- name: GetGuestOrderByRequestID :one
-SELECT id, table_id, kind, status, request_id, lines, reject_reason, order_id, handled_by_user_id, handled_at, created_at FROM guest_requests WHERE table_id = $1 AND kind = 'ORDER' AND request_id = $2
+SELECT id, table_id, kind, status, request_id, lines, reject_reason, order_id, handled_by_user_id, handled_at, created_at, restaurant_id FROM guest_requests WHERE table_id = $1 AND kind = 'ORDER' AND request_id = $2
 `
 
 type GetGuestOrderByRequestIDParams struct {
@@ -159,12 +160,13 @@ func (q *Queries) GetGuestOrderByRequestID(ctx context.Context, arg GetGuestOrde
 		&i.HandledByUserID,
 		&i.HandledAt,
 		&i.CreatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getGuestTable = `-- name: GetGuestTable :one
-SELECT id, area_id, name, seats, sort, active, guest_code, guest_ordering FROM dining_tables WHERE id = $1
+SELECT id, area_id, name, seats, sort, active, guest_code, guest_ordering, restaurant_id FROM dining_tables WHERE id = $1
 `
 
 func (q *Queries) GetGuestTable(ctx context.Context, id uuid.UUID) (DiningTable, error) {
@@ -179,12 +181,13 @@ func (q *Queries) GetGuestTable(ctx context.Context, id uuid.UUID) (DiningTable,
 		&i.Active,
 		&i.GuestCode,
 		&i.GuestOrdering,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getOpenGuestAlert = `-- name: GetOpenGuestAlert :one
-SELECT id, table_id, kind, status, request_id, lines, reject_reason, order_id, handled_by_user_id, handled_at, created_at FROM guest_requests WHERE table_id = $1 AND kind = $2 AND status = 'PENDING'
+SELECT id, table_id, kind, status, request_id, lines, reject_reason, order_id, handled_by_user_id, handled_at, created_at, restaurant_id FROM guest_requests WHERE table_id = $1 AND kind = $2 AND status = 'PENDING'
 `
 
 type GetOpenGuestAlertParams struct {
@@ -207,13 +210,14 @@ func (q *Queries) GetOpenGuestAlert(ctx context.Context, arg GetOpenGuestAlertPa
 		&i.HandledByUserID,
 		&i.HandledAt,
 		&i.CreatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const guestTableByCode = `-- name: GuestTableByCode :one
 
-SELECT id, area_id, name, seats, sort, active, guest_code, guest_ordering FROM dining_tables WHERE guest_code = $1 AND active
+SELECT id, area_id, name, seats, sort, active, guest_code, guest_ordering, restaurant_id FROM dining_tables WHERE guest_code = $1 AND active
 `
 
 // Guest table ordering (internal/guest).
@@ -229,6 +233,7 @@ func (q *Queries) GuestTableByCode(ctx context.Context, guestCode string) (Dinin
 		&i.Active,
 		&i.GuestCode,
 		&i.GuestOrdering,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -238,7 +243,7 @@ UPDATE guest_requests
 SET status = $1, handled_by_user_id = $2, handled_at = now(),
     reject_reason = $3, order_id = $4, lines = $5
 WHERE id = $6 AND status = 'PENDING'
-RETURNING id, table_id, kind, status, request_id, lines, reject_reason, order_id, handled_by_user_id, handled_at, created_at
+RETURNING id, table_id, kind, status, request_id, lines, reject_reason, order_id, handled_by_user_id, handled_at, created_at, restaurant_id
 `
 
 type HandleGuestRequestParams struct {
@@ -272,12 +277,13 @@ func (q *Queries) HandleGuestRequest(ctx context.Context, arg HandleGuestRequest
 		&i.HandledByUserID,
 		&i.HandledAt,
 		&i.CreatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const listGuestRequests = `-- name: ListGuestRequests :many
-SELECT r.id, r.table_id, r.kind, r.status, r.request_id, r.lines, r.reject_reason, r.order_id, r.handled_by_user_id, r.handled_at, r.created_at, t.name AS table_name, COALESCE(u.name, '')::text AS handled_by_name
+SELECT r.id, r.table_id, r.kind, r.status, r.request_id, r.lines, r.reject_reason, r.order_id, r.handled_by_user_id, r.handled_at, r.created_at, r.restaurant_id, t.name AS table_name, COALESCE(u.name, '')::text AS handled_by_name
 FROM guest_requests r
 JOIN dining_tables t ON t.id = r.table_id
 LEFT JOIN users u ON u.id = r.handled_by_user_id
@@ -297,6 +303,7 @@ type ListGuestRequestsRow struct {
 	HandledByUserID pgtype.UUID        `json:"handled_by_user_id"`
 	HandledAt       pgtype.Timestamptz `json:"handled_at"`
 	CreatedAt       time.Time          `json:"created_at"`
+	RestaurantID    uuid.UUID          `json:"restaurant_id"`
 	TableName       string             `json:"table_name"`
 	HandledByName   string             `json:"handled_by_name"`
 }
@@ -323,6 +330,7 @@ func (q *Queries) ListGuestRequests(ctx context.Context, since pgtype.Timestampt
 			&i.HandledByUserID,
 			&i.HandledAt,
 			&i.CreatedAt,
+			&i.RestaurantID,
 			&i.TableName,
 			&i.HandledByName,
 		); err != nil {
@@ -337,7 +345,7 @@ func (q *Queries) ListGuestRequests(ctx context.Context, since pgtype.Timestampt
 }
 
 const listGuestTables = `-- name: ListGuestTables :many
-SELECT t.id, t.area_id, t.name, t.seats, t.sort, t.active, t.guest_code, t.guest_ordering FROM dining_tables t
+SELECT t.id, t.area_id, t.name, t.seats, t.sort, t.active, t.guest_code, t.guest_ordering, t.restaurant_id FROM dining_tables t
 JOIN areas a ON a.id = t.area_id
 ORDER BY a.sort, t.sort, t.name
 `
@@ -360,6 +368,7 @@ func (q *Queries) ListGuestTables(ctx context.Context) ([]DiningTable, error) {
 			&i.Active,
 			&i.GuestCode,
 			&i.GuestOrdering,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -372,7 +381,7 @@ func (q *Queries) ListGuestTables(ctx context.Context) ([]DiningTable, error) {
 }
 
 const listTableGuestRequests = `-- name: ListTableGuestRequests :many
-SELECT id, table_id, kind, status, request_id, lines, reject_reason, order_id, handled_by_user_id, handled_at, created_at FROM guest_requests
+SELECT id, table_id, kind, status, request_id, lines, reject_reason, order_id, handled_by_user_id, handled_at, created_at, restaurant_id FROM guest_requests
 WHERE table_id = $1 AND (status = 'PENDING' OR handled_at >= $2)
 ORDER BY created_at, id
 `
@@ -404,6 +413,7 @@ func (q *Queries) ListTableGuestRequests(ctx context.Context, arg ListTableGuest
 			&i.HandledByUserID,
 			&i.HandledAt,
 			&i.CreatedAt,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -416,7 +426,7 @@ func (q *Queries) ListTableGuestRequests(ctx context.Context, arg ListTableGuest
 }
 
 const lockGuestRequest = `-- name: LockGuestRequest :one
-SELECT id, table_id, kind, status, request_id, lines, reject_reason, order_id, handled_by_user_id, handled_at, created_at FROM guest_requests WHERE id = $1 FOR UPDATE
+SELECT id, table_id, kind, status, request_id, lines, reject_reason, order_id, handled_by_user_id, handled_at, created_at, restaurant_id FROM guest_requests WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockGuestRequest(ctx context.Context, id uuid.UUID) (GuestRequest, error) {
@@ -434,12 +444,13 @@ func (q *Queries) LockGuestRequest(ctx context.Context, id uuid.UUID) (GuestRequ
 		&i.HandledByUserID,
 		&i.HandledAt,
 		&i.CreatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const lockGuestTable = `-- name: LockGuestTable :one
-SELECT id, area_id, name, seats, sort, active, guest_code, guest_ordering FROM dining_tables WHERE id = $1 FOR UPDATE
+SELECT id, area_id, name, seats, sort, active, guest_code, guest_ordering, restaurant_id FROM dining_tables WHERE id = $1 FOR UPDATE
 `
 
 // Locks the table row: serializes a table's guest submits (pending limit) and
@@ -456,6 +467,7 @@ func (q *Queries) LockGuestTable(ctx context.Context, id uuid.UUID) (DiningTable
 		&i.Active,
 		&i.GuestCode,
 		&i.GuestOrdering,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -497,7 +509,7 @@ func (q *Queries) MarkOrderItemsGuest(ctx context.Context, clientIds []uuid.UUID
 }
 
 const openOrdersOfTable = `-- name: OpenOrdersOfTable :many
-SELECT id, client_id, type, table_id, waiter_user_id, status, guest_count, version, created_at, updated_at, label, reservation_id, bill_requested_at FROM orders WHERE table_id = $1 AND status = 'OPEN' ORDER BY created_at, id
+SELECT id, client_id, type, table_id, waiter_user_id, status, guest_count, version, created_at, updated_at, label, reservation_id, bill_requested_at, restaurant_id FROM orders WHERE table_id = $1 AND status = 'OPEN' ORDER BY created_at, id
 `
 
 // The table's OPEN orders, oldest first.
@@ -524,6 +536,7 @@ func (q *Queries) OpenOrdersOfTable(ctx context.Context, tableID pgtype.UUID) ([
 			&i.Label,
 			&i.ReservationID,
 			&i.BillRequestedAt,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -537,7 +550,7 @@ func (q *Queries) OpenOrdersOfTable(ctx context.Context, tableID pgtype.UUID) ([
 
 const setSettingsGuestOrdering = `-- name: SetSettingsGuestOrdering :one
 UPDATE settings SET guest_ordering = $1, version = version + 1, updated_at = now()
-WHERE id = 1 RETURNING id, version, name_en, name_ne, address, phone, pan_number, vat_registered, prices_include_vat, vat_rate_bp, service_charge_enabled, service_charge_rate_bp, billing_mode, receipt_width, round_total_to_rupee, default_language, kds_yellow_minutes, kds_red_minutes, logo_url, updated_at, qr_fonepay_url, qr_other_url, guest_ordering, hold_and_fire
+WHERE restaurant_id = app_restaurant_id() RETURNING id, version, name_en, name_ne, address, phone, pan_number, vat_registered, prices_include_vat, vat_rate_bp, service_charge_enabled, service_charge_rate_bp, billing_mode, receipt_width, round_total_to_rupee, default_language, kds_yellow_minutes, kds_red_minutes, logo_url, updated_at, qr_fonepay_url, qr_other_url, guest_ordering, hold_and_fire, restaurant_id
 `
 
 func (q *Queries) SetSettingsGuestOrdering(ctx context.Context, guestOrdering bool) (Setting, error) {
@@ -568,12 +581,13 @@ func (q *Queries) SetSettingsGuestOrdering(ctx context.Context, guestOrdering bo
 		&i.QrOtherUrl,
 		&i.GuestOrdering,
 		&i.HoldAndFire,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const setTableGuestCode = `-- name: SetTableGuestCode :one
-UPDATE dining_tables SET guest_code = $1 WHERE id = $2 RETURNING id, area_id, name, seats, sort, active, guest_code, guest_ordering
+UPDATE dining_tables SET guest_code = $1 WHERE id = $2 RETURNING id, area_id, name, seats, sort, active, guest_code, guest_ordering, restaurant_id
 `
 
 type SetTableGuestCodeParams struct {
@@ -593,12 +607,13 @@ func (q *Queries) SetTableGuestCode(ctx context.Context, arg SetTableGuestCodePa
 		&i.Active,
 		&i.GuestCode,
 		&i.GuestOrdering,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const setTableGuestOrdering = `-- name: SetTableGuestOrdering :one
-UPDATE dining_tables SET guest_ordering = $1 WHERE id = $2 RETURNING id, area_id, name, seats, sort, active, guest_code, guest_ordering
+UPDATE dining_tables SET guest_ordering = $1 WHERE id = $2 RETURNING id, area_id, name, seats, sort, active, guest_code, guest_ordering, restaurant_id
 `
 
 type SetTableGuestOrderingParams struct {
@@ -618,6 +633,7 @@ func (q *Queries) SetTableGuestOrdering(ctx context.Context, arg SetTableGuestOr
 		&i.Active,
 		&i.GuestCode,
 		&i.GuestOrdering,
+		&i.RestaurantID,
 	)
 	return i, err
 }

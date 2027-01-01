@@ -61,7 +61,7 @@ func (q *Queries) KdsSetItemsStatus(ctx context.Context, arg KdsSetItemsStatusPa
 }
 
 const listModifiersByItemIDs = `-- name: ListModifiersByItemIDs :many
-SELECT id, order_item_id, name_en, name_ne, price_delta_paisa FROM order_item_modifiers WHERE order_item_id = ANY($1::uuid[])
+SELECT id, order_item_id, name_en, name_ne, price_delta_paisa, restaurant_id FROM order_item_modifiers WHERE order_item_id = ANY($1::uuid[])
 `
 
 func (q *Queries) ListModifiersByItemIDs(ctx context.Context, itemIds []uuid.UUID) ([]OrderItemModifier, error) {
@@ -79,6 +79,7 @@ func (q *Queries) ListModifiersByItemIDs(ctx context.Context, itemIds []uuid.UUI
 			&i.NameEn,
 			&i.NameNe,
 			&i.PriceDeltaPaisa,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -91,7 +92,7 @@ func (q *Queries) ListModifiersByItemIDs(ctx context.Context, itemIds []uuid.UUI
 }
 
 const listOrderItemsByIDs = `-- name: ListOrderItemsByIDs :many
-SELECT id, order_id, client_id, menu_item_id, name_en, name_ne, variant_name_en, variant_name_ne, has_variant, unit_price_paisa, quantity, note, station_id, status, void_reason, voided_by_user_id, void_approved_by_user_id, created_at, invoice_id, sent_at, added_by_user_id, variant_id, modifier_ids, source FROM order_items WHERE id = ANY($1::uuid[])
+SELECT id, order_id, client_id, menu_item_id, name_en, name_ne, variant_name_en, variant_name_ne, has_variant, unit_price_paisa, quantity, note, station_id, status, void_reason, voided_by_user_id, void_approved_by_user_id, created_at, invoice_id, sent_at, added_by_user_id, variant_id, modifier_ids, source, restaurant_id FROM order_items WHERE id = ANY($1::uuid[])
 `
 
 func (q *Queries) ListOrderItemsByIDs(ctx context.Context, ids []uuid.UUID) ([]OrderItem, error) {
@@ -128,6 +129,7 @@ func (q *Queries) ListOrderItemsByIDs(ctx context.Context, ids []uuid.UUID) ([]O
 			&i.VariantID,
 			&i.ModifierIds,
 			&i.Source,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -141,7 +143,7 @@ func (q *Queries) ListOrderItemsByIDs(ctx context.Context, ids []uuid.UUID) ([]O
 
 const listStationOpenItems = `-- name: ListStationOpenItems :many
 SELECT
-    i.id, i.order_id, i.client_id, i.menu_item_id, i.name_en, i.name_ne, i.variant_name_en, i.variant_name_ne, i.has_variant, i.unit_price_paisa, i.quantity, i.note, i.station_id, i.status, i.void_reason, i.voided_by_user_id, i.void_approved_by_user_id, i.created_at, i.invoice_id, i.sent_at, i.added_by_user_id, i.variant_id, i.modifier_ids, i.source,
+    i.id, i.order_id, i.client_id, i.menu_item_id, i.name_en, i.name_ne, i.variant_name_en, i.variant_name_ne, i.has_variant, i.unit_price_paisa, i.quantity, i.note, i.station_id, i.status, i.void_reason, i.voided_by_user_id, i.void_approved_by_user_id, i.created_at, i.invoice_id, i.sent_at, i.added_by_user_id, i.variant_id, i.modifier_ids, i.source, i.restaurant_id,
     o.client_id AS order_client_id,
     o.type      AS order_type,
     COALESCE(t.name, '') AS table_name
@@ -177,6 +179,7 @@ type ListStationOpenItemsRow struct {
 	VariantID            pgtype.UUID        `json:"variant_id"`
 	ModifierIds          []uuid.UUID        `json:"modifier_ids"`
 	Source               string             `json:"source"`
+	RestaurantID         uuid.UUID          `json:"restaurant_id"`
 	OrderClientID        uuid.UUID          `json:"order_client_id"`
 	OrderType            string             `json:"order_type"`
 	TableName            string             `json:"table_name"`
@@ -216,6 +219,7 @@ func (q *Queries) ListStationOpenItems(ctx context.Context, stationID uuid.UUID)
 			&i.VariantID,
 			&i.ModifierIds,
 			&i.Source,
+			&i.RestaurantID,
 			&i.OrderClientID,
 			&i.OrderType,
 			&i.TableName,

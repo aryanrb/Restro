@@ -34,7 +34,7 @@ func (q *Queries) CountStations(ctx context.Context) (int64, error) {
 }
 
 const createStation = `-- name: CreateStation :one
-INSERT INTO stations (name_en, name_ne, sort) VALUES ($1, $2, $3) RETURNING id, name_en, name_ne, sort
+INSERT INTO stations (name_en, name_ne, sort) VALUES ($1, $2, $3) RETURNING id, name_en, name_ne, sort, restaurant_id
 `
 
 type CreateStationParams struct {
@@ -51,6 +51,7 @@ func (q *Queries) CreateStation(ctx context.Context, arg CreateStationParams) (S
 		&i.NameEn,
 		&i.NameNe,
 		&i.Sort,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -65,7 +66,7 @@ func (q *Queries) DeleteStation(ctx context.Context, id uuid.UUID) error {
 }
 
 const getStation = `-- name: GetStation :one
-SELECT id, name_en, name_ne, sort FROM stations WHERE id = $1
+SELECT id, name_en, name_ne, sort, restaurant_id FROM stations WHERE id = $1
 `
 
 func (q *Queries) GetStation(ctx context.Context, id uuid.UUID) (Station, error) {
@@ -76,12 +77,13 @@ func (q *Queries) GetStation(ctx context.Context, id uuid.UUID) (Station, error)
 		&i.NameEn,
 		&i.NameNe,
 		&i.Sort,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const listStations = `-- name: ListStations :many
-SELECT id, name_en, name_ne, sort FROM stations ORDER BY sort, name_en
+SELECT id, name_en, name_ne, sort, restaurant_id FROM stations ORDER BY sort, name_en
 `
 
 func (q *Queries) ListStations(ctx context.Context) ([]Station, error) {
@@ -98,6 +100,7 @@ func (q *Queries) ListStations(ctx context.Context) ([]Station, error) {
 			&i.NameEn,
 			&i.NameNe,
 			&i.Sort,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -121,7 +124,7 @@ func (q *Queries) NextStationSort(ctx context.Context) (int32, error) {
 }
 
 const updateStation = `-- name: UpdateStation :one
-UPDATE stations SET name_en = $2, name_ne = $3 WHERE id = $1 RETURNING id, name_en, name_ne, sort
+UPDATE stations SET name_en = $2, name_ne = $3 WHERE id = $1 RETURNING id, name_en, name_ne, sort, restaurant_id
 `
 
 type UpdateStationParams struct {
@@ -138,6 +141,7 @@ func (q *Queries) UpdateStation(ctx context.Context, arg UpdateStationParams) (S
 		&i.NameEn,
 		&i.NameNe,
 		&i.Sort,
+		&i.RestaurantID,
 	)
 	return i, err
 }

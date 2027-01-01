@@ -58,7 +58,7 @@ ORDER BY created_at, number;
 -- Gap-free repayment receipt numbers: the upsert locks the single counter row.
 -- name: AllocateRepaymentNumber :one
 INSERT INTO repayment_counters (id, next_number) VALUES (true, 2)
-ON CONFLICT (id) DO UPDATE SET next_number = repayment_counters.next_number + 1
+ON CONFLICT (restaurant_id) DO UPDATE SET next_number = repayment_counters.next_number + 1
 RETURNING (next_number - 1)::int AS number;
 
 -- name: CreateRepayment :one

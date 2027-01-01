@@ -46,7 +46,7 @@ SELECT (COALESCE((SELECT sum(sp.amount_paisa) FROM supplier_payments sp WHERE sp
 -- Counters -----------------------------------------------------------------------
 
 -- name: AllocatePurchaseCounter :one
-UPDATE purchase_counters SET next_number = next_number + 1 WHERE kind = $1 RETURNING (next_number - 1)::int;
+UPDATE purchase_counters SET next_number = next_number + 1 WHERE kind = $1 AND restaurant_id = app_restaurant_id() RETURNING (next_number - 1)::int;
 
 -- Purchases ----------------------------------------------------------------------
 

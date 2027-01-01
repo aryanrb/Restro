@@ -23,7 +23,7 @@ func (q *Queries) CountTablesInArea(ctx context.Context, areaID uuid.UUID) (int6
 }
 
 const createArea = `-- name: CreateArea :one
-INSERT INTO areas (name_en, name_ne, sort) VALUES ($1, $2, $3) RETURNING id, name_en, name_ne, sort
+INSERT INTO areas (name_en, name_ne, sort) VALUES ($1, $2, $3) RETURNING id, name_en, name_ne, sort, restaurant_id
 `
 
 type CreateAreaParams struct {
@@ -40,12 +40,13 @@ func (q *Queries) CreateArea(ctx context.Context, arg CreateAreaParams) (Area, e
 		&i.NameEn,
 		&i.NameNe,
 		&i.Sort,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const createTable = `-- name: CreateTable :one
-INSERT INTO dining_tables (area_id, name, seats, active, sort) VALUES ($1, $2, $3, $4, $5) RETURNING id, area_id, name, seats, sort, active, guest_code, guest_ordering
+INSERT INTO dining_tables (area_id, name, seats, active, sort) VALUES ($1, $2, $3, $4, $5) RETURNING id, area_id, name, seats, sort, active, guest_code, guest_ordering, restaurant_id
 `
 
 type CreateTableParams struct {
@@ -74,6 +75,7 @@ func (q *Queries) CreateTable(ctx context.Context, arg CreateTableParams) (Dinin
 		&i.Active,
 		&i.GuestCode,
 		&i.GuestOrdering,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -88,7 +90,7 @@ func (q *Queries) DeleteArea(ctx context.Context, id uuid.UUID) error {
 }
 
 const getArea = `-- name: GetArea :one
-SELECT id, name_en, name_ne, sort FROM areas WHERE id = $1
+SELECT id, name_en, name_ne, sort, restaurant_id FROM areas WHERE id = $1
 `
 
 func (q *Queries) GetArea(ctx context.Context, id uuid.UUID) (Area, error) {
@@ -99,12 +101,13 @@ func (q *Queries) GetArea(ctx context.Context, id uuid.UUID) (Area, error) {
 		&i.NameEn,
 		&i.NameNe,
 		&i.Sort,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getTable = `-- name: GetTable :one
-SELECT id, area_id, name, seats, sort, active, guest_code, guest_ordering FROM dining_tables WHERE id = $1
+SELECT id, area_id, name, seats, sort, active, guest_code, guest_ordering, restaurant_id FROM dining_tables WHERE id = $1
 `
 
 func (q *Queries) GetTable(ctx context.Context, id uuid.UUID) (DiningTable, error) {
@@ -119,12 +122,13 @@ func (q *Queries) GetTable(ctx context.Context, id uuid.UUID) (DiningTable, erro
 		&i.Active,
 		&i.GuestCode,
 		&i.GuestOrdering,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const listAreas = `-- name: ListAreas :many
-SELECT id, name_en, name_ne, sort FROM areas ORDER BY sort, name_en
+SELECT id, name_en, name_ne, sort, restaurant_id FROM areas ORDER BY sort, name_en
 `
 
 func (q *Queries) ListAreas(ctx context.Context) ([]Area, error) {
@@ -141,6 +145,7 @@ func (q *Queries) ListAreas(ctx context.Context) ([]Area, error) {
 			&i.NameEn,
 			&i.NameNe,
 			&i.Sort,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -153,7 +158,7 @@ func (q *Queries) ListAreas(ctx context.Context) ([]Area, error) {
 }
 
 const listTables = `-- name: ListTables :many
-SELECT id, area_id, name, seats, sort, active, guest_code, guest_ordering FROM dining_tables ORDER BY sort, name
+SELECT id, area_id, name, seats, sort, active, guest_code, guest_ordering, restaurant_id FROM dining_tables ORDER BY sort, name
 `
 
 func (q *Queries) ListTables(ctx context.Context) ([]DiningTable, error) {
@@ -174,6 +179,7 @@ func (q *Queries) ListTables(ctx context.Context) ([]DiningTable, error) {
 			&i.Active,
 			&i.GuestCode,
 			&i.GuestOrdering,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -186,7 +192,7 @@ func (q *Queries) ListTables(ctx context.Context) ([]DiningTable, error) {
 }
 
 const listTablesInArea = `-- name: ListTablesInArea :many
-SELECT id, area_id, name, seats, sort, active, guest_code, guest_ordering FROM dining_tables WHERE area_id = $1 ORDER BY sort, name
+SELECT id, area_id, name, seats, sort, active, guest_code, guest_ordering, restaurant_id FROM dining_tables WHERE area_id = $1 ORDER BY sort, name
 `
 
 func (q *Queries) ListTablesInArea(ctx context.Context, areaID uuid.UUID) ([]DiningTable, error) {
@@ -207,6 +213,7 @@ func (q *Queries) ListTablesInArea(ctx context.Context, areaID uuid.UUID) ([]Din
 			&i.Active,
 			&i.GuestCode,
 			&i.GuestOrdering,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -242,7 +249,7 @@ func (q *Queries) NextTableSort(ctx context.Context, areaID uuid.UUID) (int32, e
 }
 
 const updateArea = `-- name: UpdateArea :one
-UPDATE areas SET name_en = $2, name_ne = $3 WHERE id = $1 RETURNING id, name_en, name_ne, sort
+UPDATE areas SET name_en = $2, name_ne = $3 WHERE id = $1 RETURNING id, name_en, name_ne, sort, restaurant_id
 `
 
 type UpdateAreaParams struct {
@@ -259,6 +266,7 @@ func (q *Queries) UpdateArea(ctx context.Context, arg UpdateAreaParams) (Area, e
 		&i.NameEn,
 		&i.NameNe,
 		&i.Sort,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -278,7 +286,7 @@ func (q *Queries) UpdateAreaSort(ctx context.Context, arg UpdateAreaSortParams) 
 }
 
 const updateTable = `-- name: UpdateTable :one
-UPDATE dining_tables SET area_id = $2, name = $3, seats = $4, active = $5, sort = $6 WHERE id = $1 RETURNING id, area_id, name, seats, sort, active, guest_code, guest_ordering
+UPDATE dining_tables SET area_id = $2, name = $3, seats = $4, active = $5, sort = $6 WHERE id = $1 RETURNING id, area_id, name, seats, sort, active, guest_code, guest_ordering, restaurant_id
 `
 
 type UpdateTableParams struct {
@@ -309,6 +317,7 @@ func (q *Queries) UpdateTable(ctx context.Context, arg UpdateTableParams) (Dinin
 		&i.Active,
 		&i.GuestCode,
 		&i.GuestOrdering,
+		&i.RestaurantID,
 	)
 	return i, err
 }

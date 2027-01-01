@@ -16,7 +16,7 @@ import (
 const addOnHand = `-- name: AddOnHand :one
 UPDATE inventory_items SET on_hand_milli = on_hand_milli + $1
 WHERE id = $2
-RETURNING id, version, name_en, name_ne, unit, tracked, low_stock_milli, active, unit_cost_e4, packs, sort, on_hand_milli, created_at, updated_at
+RETURNING id, version, name_en, name_ne, unit, tracked, low_stock_milli, active, unit_cost_e4, packs, sort, on_hand_milli, created_at, updated_at, restaurant_id
 `
 
 type AddOnHandParams struct {
@@ -43,6 +43,7 @@ func (q *Queries) AddOnHand(ctx context.Context, arg AddOnHandParams) (Inventory
 		&i.OnHandMilli,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -88,7 +89,7 @@ func (q *Queries) ClearCountLine(ctx context.Context, arg ClearCountLineParams) 
 
 const createCountList = `-- name: CreateCountList :one
 
-INSERT INTO count_lists (name, inventory_item_ids) VALUES ($1, $2::uuid[]) RETURNING id, name, inventory_item_ids, created_at
+INSERT INTO count_lists (name, inventory_item_ids) VALUES ($1, $2::uuid[]) RETURNING id, name, inventory_item_ids, created_at, restaurant_id
 `
 
 type CreateCountListParams struct {
@@ -105,6 +106,7 @@ func (q *Queries) CreateCountList(ctx context.Context, arg CreateCountListParams
 		&i.Name,
 		&i.InventoryItemIds,
 		&i.CreatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -114,7 +116,7 @@ const createInventoryItem = `-- name: CreateInventoryItem :one
 INSERT INTO inventory_items (name_en, name_ne, unit, low_stock_milli, active, unit_cost_e4, packs, sort)
 VALUES ($1, $2, $3, $4, $5, $6, $7,
     (SELECT COALESCE(MAX(sort), 0) + 1 FROM inventory_items))
-RETURNING id, version, name_en, name_ne, unit, tracked, low_stock_milli, active, unit_cost_e4, packs, sort, on_hand_milli, created_at, updated_at
+RETURNING id, version, name_en, name_ne, unit, tracked, low_stock_milli, active, unit_cost_e4, packs, sort, on_hand_milli, created_at, updated_at, restaurant_id
 `
 
 type CreateInventoryItemParams struct {
@@ -154,6 +156,7 @@ func (q *Queries) CreateInventoryItem(ctx context.Context, arg CreateInventoryIt
 		&i.OnHandMilli,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -161,7 +164,7 @@ func (q *Queries) CreateInventoryItem(ctx context.Context, arg CreateInventoryIt
 const createStockCount = `-- name: CreateStockCount :one
 INSERT INTO stock_counts (list_id, label, started_by_user_id, started_at)
 VALUES ($1, $2, $3, $4)
-RETURNING id, number, status, list_id, label, started_by_user_id, started_at, submitted_by_user_id, submitted_at, posted_by_user_id, posted_at, discarded_reason, discarded_at, total_value_paisa
+RETURNING id, number, status, list_id, label, started_by_user_id, started_at, submitted_by_user_id, submitted_at, posted_by_user_id, posted_at, discarded_reason, discarded_at, total_value_paisa, restaurant_id
 `
 
 type CreateStockCountParams struct {
@@ -194,6 +197,7 @@ func (q *Queries) CreateStockCount(ctx context.Context, arg CreateStockCountPara
 		&i.DiscardedReason,
 		&i.DiscardedAt,
 		&i.TotalValuePaisa,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -259,7 +263,7 @@ func (q *Queries) DiscardStockCount(ctx context.Context, arg DiscardStockCountPa
 }
 
 const getCountList = `-- name: GetCountList :one
-SELECT id, name, inventory_item_ids, created_at FROM count_lists WHERE id = $1
+SELECT id, name, inventory_item_ids, created_at, restaurant_id FROM count_lists WHERE id = $1
 `
 
 func (q *Queries) GetCountList(ctx context.Context, id uuid.UUID) (CountList, error) {
@@ -270,12 +274,13 @@ func (q *Queries) GetCountList(ctx context.Context, id uuid.UUID) (CountList, er
 		&i.Name,
 		&i.InventoryItemIds,
 		&i.CreatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getInventoryItem = `-- name: GetInventoryItem :one
-SELECT id, version, name_en, name_ne, unit, tracked, low_stock_milli, active, unit_cost_e4, packs, sort, on_hand_milli, created_at, updated_at FROM inventory_items WHERE id = $1
+SELECT id, version, name_en, name_ne, unit, tracked, low_stock_milli, active, unit_cost_e4, packs, sort, on_hand_milli, created_at, updated_at, restaurant_id FROM inventory_items WHERE id = $1
 `
 
 func (q *Queries) GetInventoryItem(ctx context.Context, id uuid.UUID) (InventoryItem, error) {
@@ -296,12 +301,13 @@ func (q *Queries) GetInventoryItem(ctx context.Context, id uuid.UUID) (Inventory
 		&i.OnHandMilli,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getInventoryItemForUpdate = `-- name: GetInventoryItemForUpdate :one
-SELECT id, version, name_en, name_ne, unit, tracked, low_stock_milli, active, unit_cost_e4, packs, sort, on_hand_milli, created_at, updated_at FROM inventory_items WHERE id = $1 FOR UPDATE
+SELECT id, version, name_en, name_ne, unit, tracked, low_stock_milli, active, unit_cost_e4, packs, sort, on_hand_milli, created_at, updated_at, restaurant_id FROM inventory_items WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetInventoryItemForUpdate(ctx context.Context, id uuid.UUID) (InventoryItem, error) {
@@ -322,12 +328,13 @@ func (q *Queries) GetInventoryItemForUpdate(ctx context.Context, id uuid.UUID) (
 		&i.OnHandMilli,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getStockCount = `-- name: GetStockCount :one
-SELECT id, number, status, list_id, label, started_by_user_id, started_at, submitted_by_user_id, submitted_at, posted_by_user_id, posted_at, discarded_reason, discarded_at, total_value_paisa FROM stock_counts WHERE id = $1
+SELECT id, number, status, list_id, label, started_by_user_id, started_at, submitted_by_user_id, submitted_at, posted_by_user_id, posted_at, discarded_reason, discarded_at, total_value_paisa, restaurant_id FROM stock_counts WHERE id = $1
 `
 
 func (q *Queries) GetStockCount(ctx context.Context, id uuid.UUID) (StockCount, error) {
@@ -348,12 +355,13 @@ func (q *Queries) GetStockCount(ctx context.Context, id uuid.UUID) (StockCount, 
 		&i.DiscardedReason,
 		&i.DiscardedAt,
 		&i.TotalValuePaisa,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getStockCountForUpdate = `-- name: GetStockCountForUpdate :one
-SELECT id, number, status, list_id, label, started_by_user_id, started_at, submitted_by_user_id, submitted_at, posted_by_user_id, posted_at, discarded_reason, discarded_at, total_value_paisa FROM stock_counts WHERE id = $1 FOR UPDATE
+SELECT id, number, status, list_id, label, started_by_user_id, started_at, submitted_by_user_id, submitted_at, posted_by_user_id, posted_at, discarded_reason, discarded_at, total_value_paisa, restaurant_id FROM stock_counts WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetStockCountForUpdate(ctx context.Context, id uuid.UUID) (StockCount, error) {
@@ -374,13 +382,14 @@ func (q *Queries) GetStockCountForUpdate(ctx context.Context, id uuid.UUID) (Sto
 		&i.DiscardedReason,
 		&i.DiscardedAt,
 		&i.TotalValuePaisa,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getWasteByRequestID = `-- name: GetWasteByRequestID :one
 
-SELECT id, request_id, inventory_item_id, menu_item_id, variant_id, modifier_ids, name_en, name_ne, unit, quantity_milli, reason, note, by_user_id, approved_by_user_id, at, value_paisa FROM waste_entries WHERE request_id = $1
+SELECT id, request_id, inventory_item_id, menu_item_id, variant_id, modifier_ids, name_en, name_ne, unit, quantity_milli, reason, note, by_user_id, approved_by_user_id, at, value_paisa, restaurant_id FROM waste_entries WHERE request_id = $1
 `
 
 // Waste ----------------------------------------------------------------------
@@ -404,6 +413,7 @@ func (q *Queries) GetWasteByRequestID(ctx context.Context, requestID uuid.UUID) 
 		&i.ApprovedByUserID,
 		&i.At,
 		&i.ValuePaisa,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -469,7 +479,7 @@ const insertStockMovement = `-- name: InsertStockMovement :one
 
 INSERT INTO stock_movements (inventory_item_id, quantity_milli, type, ref_id, reason, by_user_id, at, unit_cost_e4)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, seq, inventory_item_id, quantity_milli, type, ref_id, reason, by_user_id, at, unit_cost_e4, created_at
+RETURNING id, seq, inventory_item_id, quantity_milli, type, ref_id, reason, by_user_id, at, unit_cost_e4, created_at, restaurant_id
 `
 
 type InsertStockMovementParams struct {
@@ -508,6 +518,7 @@ func (q *Queries) InsertStockMovement(ctx context.Context, arg InsertStockMoveme
 		&i.At,
 		&i.UnitCostE4,
 		&i.CreatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -539,7 +550,7 @@ INSERT INTO waste_entries (
     quantity_milli, reason, note, by_user_id, approved_by_user_id, at, value_paisa
 ) VALUES ($1, $2, $3, $4, $15::uuid[], $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 ON CONFLICT (request_id) DO NOTHING
-RETURNING id, request_id, inventory_item_id, menu_item_id, variant_id, modifier_ids, name_en, name_ne, unit, quantity_milli, reason, note, by_user_id, approved_by_user_id, at, value_paisa
+RETURNING id, request_id, inventory_item_id, menu_item_id, variant_id, modifier_ids, name_en, name_ne, unit, quantity_milli, reason, note, by_user_id, approved_by_user_id, at, value_paisa, restaurant_id
 `
 
 type InsertWasteEntryParams struct {
@@ -596,6 +607,7 @@ func (q *Queries) InsertWasteEntry(ctx context.Context, arg InsertWasteEntryPara
 		&i.ApprovedByUserID,
 		&i.At,
 		&i.ValuePaisa,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -636,7 +648,7 @@ func (q *Queries) InventoryItemIDsWithMovements(ctx context.Context) ([]uuid.UUI
 }
 
 const listAllCountLines = `-- name: ListAllCountLines :many
-SELECT count_id, inventory_item_id, sort, counted_milli, counted_at, counted_seq, counted_by_user_id, recount, expected_milli, variance_milli, value_paisa FROM stock_count_lines ORDER BY count_id, sort, inventory_item_id
+SELECT count_id, inventory_item_id, sort, counted_milli, counted_at, counted_seq, counted_by_user_id, recount, expected_milli, variance_milli, value_paisa, restaurant_id FROM stock_count_lines ORDER BY count_id, sort, inventory_item_id
 `
 
 func (q *Queries) ListAllCountLines(ctx context.Context) ([]StockCountLine, error) {
@@ -660,6 +672,7 @@ func (q *Queries) ListAllCountLines(ctx context.Context) ([]StockCountLine, erro
 			&i.ExpectedMilli,
 			&i.VarianceMilli,
 			&i.ValuePaisa,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -672,7 +685,7 @@ func (q *Queries) ListAllCountLines(ctx context.Context) ([]StockCountLine, erro
 }
 
 const listAllMenuItemRecipeLines = `-- name: ListAllMenuItemRecipeLines :many
-SELECT menu_item_id, inventory_item_id, quantity_milli, sort FROM menu_item_recipe_lines ORDER BY menu_item_id, sort
+SELECT menu_item_id, inventory_item_id, quantity_milli, sort, restaurant_id FROM menu_item_recipe_lines ORDER BY menu_item_id, sort
 `
 
 func (q *Queries) ListAllMenuItemRecipeLines(ctx context.Context) ([]MenuItemRecipeLine, error) {
@@ -689,6 +702,7 @@ func (q *Queries) ListAllMenuItemRecipeLines(ctx context.Context) ([]MenuItemRec
 			&i.InventoryItemID,
 			&i.QuantityMilli,
 			&i.Sort,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -701,7 +715,7 @@ func (q *Queries) ListAllMenuItemRecipeLines(ctx context.Context) ([]MenuItemRec
 }
 
 const listAllModifierRecipeLines = `-- name: ListAllModifierRecipeLines :many
-SELECT modifier_id, inventory_item_id, quantity_milli, sort FROM modifier_recipe_lines ORDER BY modifier_id, sort
+SELECT modifier_id, inventory_item_id, quantity_milli, sort, restaurant_id FROM modifier_recipe_lines ORDER BY modifier_id, sort
 `
 
 func (q *Queries) ListAllModifierRecipeLines(ctx context.Context) ([]ModifierRecipeLine, error) {
@@ -718,6 +732,7 @@ func (q *Queries) ListAllModifierRecipeLines(ctx context.Context) ([]ModifierRec
 			&i.InventoryItemID,
 			&i.QuantityMilli,
 			&i.Sort,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -730,7 +745,7 @@ func (q *Queries) ListAllModifierRecipeLines(ctx context.Context) ([]ModifierRec
 }
 
 const listAllVariantRecipeLines = `-- name: ListAllVariantRecipeLines :many
-SELECT variant_id, inventory_item_id, quantity_milli, sort FROM variant_recipe_lines ORDER BY variant_id, sort
+SELECT variant_id, inventory_item_id, quantity_milli, sort, restaurant_id FROM variant_recipe_lines ORDER BY variant_id, sort
 `
 
 func (q *Queries) ListAllVariantRecipeLines(ctx context.Context) ([]VariantRecipeLine, error) {
@@ -747,6 +762,7 @@ func (q *Queries) ListAllVariantRecipeLines(ctx context.Context) ([]VariantRecip
 			&i.InventoryItemID,
 			&i.QuantityMilli,
 			&i.Sort,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -759,7 +775,7 @@ func (q *Queries) ListAllVariantRecipeLines(ctx context.Context) ([]VariantRecip
 }
 
 const listCountLines = `-- name: ListCountLines :many
-SELECT count_id, inventory_item_id, sort, counted_milli, counted_at, counted_seq, counted_by_user_id, recount, expected_milli, variance_milli, value_paisa FROM stock_count_lines WHERE count_id = $1 ORDER BY sort, inventory_item_id
+SELECT count_id, inventory_item_id, sort, counted_milli, counted_at, counted_seq, counted_by_user_id, recount, expected_milli, variance_milli, value_paisa, restaurant_id FROM stock_count_lines WHERE count_id = $1 ORDER BY sort, inventory_item_id
 `
 
 func (q *Queries) ListCountLines(ctx context.Context, countID uuid.UUID) ([]StockCountLine, error) {
@@ -783,6 +799,7 @@ func (q *Queries) ListCountLines(ctx context.Context, countID uuid.UUID) ([]Stoc
 			&i.ExpectedMilli,
 			&i.VarianceMilli,
 			&i.ValuePaisa,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -795,7 +812,7 @@ func (q *Queries) ListCountLines(ctx context.Context, countID uuid.UUID) ([]Stoc
 }
 
 const listCountLists = `-- name: ListCountLists :many
-SELECT id, name, inventory_item_ids, created_at FROM count_lists ORDER BY created_at, name
+SELECT id, name, inventory_item_ids, created_at, restaurant_id FROM count_lists ORDER BY created_at, name
 `
 
 func (q *Queries) ListCountLists(ctx context.Context) ([]CountList, error) {
@@ -812,6 +829,7 @@ func (q *Queries) ListCountLists(ctx context.Context) ([]CountList, error) {
 			&i.Name,
 			&i.InventoryItemIds,
 			&i.CreatedAt,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -824,7 +842,7 @@ func (q *Queries) ListCountLists(ctx context.Context) ([]CountList, error) {
 }
 
 const listInventoryItems = `-- name: ListInventoryItems :many
-SELECT id, version, name_en, name_ne, unit, tracked, low_stock_milli, active, unit_cost_e4, packs, sort, on_hand_milli, created_at, updated_at FROM inventory_items
+SELECT id, version, name_en, name_ne, unit, tracked, low_stock_milli, active, unit_cost_e4, packs, sort, on_hand_milli, created_at, updated_at, restaurant_id FROM inventory_items
 WHERE active OR $1::boolean
 ORDER BY sort, name_en
 `
@@ -853,6 +871,7 @@ func (q *Queries) ListInventoryItems(ctx context.Context, includeInactive bool) 
 			&i.OnHandMilli,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -865,7 +884,7 @@ func (q *Queries) ListInventoryItems(ctx context.Context, includeInactive bool) 
 }
 
 const listInventoryItemsByIDs = `-- name: ListInventoryItemsByIDs :many
-SELECT id, version, name_en, name_ne, unit, tracked, low_stock_milli, active, unit_cost_e4, packs, sort, on_hand_milli, created_at, updated_at FROM inventory_items WHERE id = ANY($1::uuid[]) ORDER BY sort, name_en
+SELECT id, version, name_en, name_ne, unit, tracked, low_stock_milli, active, unit_cost_e4, packs, sort, on_hand_milli, created_at, updated_at, restaurant_id FROM inventory_items WHERE id = ANY($1::uuid[]) ORDER BY sort, name_en
 `
 
 func (q *Queries) ListInventoryItemsByIDs(ctx context.Context, ids []uuid.UUID) ([]InventoryItem, error) {
@@ -892,6 +911,7 @@ func (q *Queries) ListInventoryItemsByIDs(ctx context.Context, ids []uuid.UUID) 
 			&i.OnHandMilli,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -904,7 +924,7 @@ func (q *Queries) ListInventoryItemsByIDs(ctx context.Context, ids []uuid.UUID) 
 }
 
 const listItemMovementsUntil = `-- name: ListItemMovementsUntil :many
-SELECT id, seq, inventory_item_id, quantity_milli, type, ref_id, reason, by_user_id, at, unit_cost_e4, created_at FROM stock_movements
+SELECT id, seq, inventory_item_id, quantity_milli, type, ref_id, reason, by_user_id, at, unit_cost_e4, created_at, restaurant_id FROM stock_movements
 WHERE inventory_item_id = $1
   AND (at < $2 OR (at = $2 AND seq <= $3))
 ORDER BY at, seq
@@ -939,6 +959,7 @@ func (q *Queries) ListItemMovementsUntil(ctx context.Context, arg ListItemMoveme
 			&i.At,
 			&i.UnitCostE4,
 			&i.CreatedAt,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -952,7 +973,7 @@ func (q *Queries) ListItemMovementsUntil(ctx context.Context, arg ListItemMoveme
 
 const listMenuItemRecipeLines = `-- name: ListMenuItemRecipeLines :many
 
-SELECT menu_item_id, inventory_item_id, quantity_milli, sort FROM menu_item_recipe_lines WHERE menu_item_id = $1 ORDER BY sort
+SELECT menu_item_id, inventory_item_id, quantity_milli, sort, restaurant_id FROM menu_item_recipe_lines WHERE menu_item_id = $1 ORDER BY sort
 `
 
 // Recipes --------------------------------------------------------------------
@@ -970,6 +991,7 @@ func (q *Queries) ListMenuItemRecipeLines(ctx context.Context, menuItemID uuid.U
 			&i.InventoryItemID,
 			&i.QuantityMilli,
 			&i.Sort,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -982,7 +1004,7 @@ func (q *Queries) ListMenuItemRecipeLines(ctx context.Context, menuItemID uuid.U
 }
 
 const listModifierRecipeLinesFor = `-- name: ListModifierRecipeLinesFor :many
-SELECT modifier_id, inventory_item_id, quantity_milli, sort FROM modifier_recipe_lines WHERE modifier_id = ANY($1::uuid[]) ORDER BY modifier_id, sort
+SELECT modifier_id, inventory_item_id, quantity_milli, sort, restaurant_id FROM modifier_recipe_lines WHERE modifier_id = ANY($1::uuid[]) ORDER BY modifier_id, sort
 `
 
 func (q *Queries) ListModifierRecipeLinesFor(ctx context.Context, ids []uuid.UUID) ([]ModifierRecipeLine, error) {
@@ -999,6 +1021,7 @@ func (q *Queries) ListModifierRecipeLinesFor(ctx context.Context, ids []uuid.UUI
 			&i.InventoryItemID,
 			&i.QuantityMilli,
 			&i.Sort,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -1011,7 +1034,7 @@ func (q *Queries) ListModifierRecipeLinesFor(ctx context.Context, ids []uuid.UUI
 }
 
 const listMovements = `-- name: ListMovements :many
-SELECT m.id, m.seq, m.inventory_item_id, m.quantity_milli, m.type, m.ref_id, m.reason, m.by_user_id, m.at, m.unit_cost_e4, m.created_at, COALESCE(u.name, '')::text AS by_name
+SELECT m.id, m.seq, m.inventory_item_id, m.quantity_milli, m.type, m.ref_id, m.reason, m.by_user_id, m.at, m.unit_cost_e4, m.created_at, m.restaurant_id, COALESCE(u.name, '')::text AS by_name
 FROM stock_movements m
 LEFT JOIN users u ON u.id = m.by_user_id
 WHERE m.inventory_item_id = $1
@@ -1040,6 +1063,7 @@ type ListMovementsRow struct {
 	At              time.Time   `json:"at"`
 	UnitCostE4      int64       `json:"unit_cost_e4"`
 	CreatedAt       time.Time   `json:"created_at"`
+	RestaurantID    uuid.UUID   `json:"restaurant_id"`
 	ByName          string      `json:"by_name"`
 }
 
@@ -1069,6 +1093,7 @@ func (q *Queries) ListMovements(ctx context.Context, arg ListMovementsParams) ([
 			&i.At,
 			&i.UnitCostE4,
 			&i.CreatedAt,
+			&i.RestaurantID,
 			&i.ByName,
 		); err != nil {
 			return nil, err
@@ -1082,7 +1107,7 @@ func (q *Queries) ListMovements(ctx context.Context, arg ListMovementsParams) ([
 }
 
 const listMovementsByRef = `-- name: ListMovementsByRef :many
-SELECT id, seq, inventory_item_id, quantity_milli, type, ref_id, reason, by_user_id, at, unit_cost_e4, created_at FROM stock_movements WHERE ref_id = $1 AND type = $2 ORDER BY seq
+SELECT id, seq, inventory_item_id, quantity_milli, type, ref_id, reason, by_user_id, at, unit_cost_e4, created_at, restaurant_id FROM stock_movements WHERE ref_id = $1 AND type = $2 ORDER BY seq
 `
 
 type ListMovementsByRefParams struct {
@@ -1111,6 +1136,7 @@ func (q *Queries) ListMovementsByRef(ctx context.Context, arg ListMovementsByRef
 			&i.At,
 			&i.UnitCostE4,
 			&i.CreatedAt,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -1123,7 +1149,7 @@ func (q *Queries) ListMovementsByRef(ctx context.Context, arg ListMovementsByRef
 }
 
 const listMovementsByRefs = `-- name: ListMovementsByRefs :many
-SELECT id, seq, inventory_item_id, quantity_milli, type, ref_id, reason, by_user_id, at, unit_cost_e4, created_at FROM stock_movements WHERE ref_id = ANY($1::uuid[]) AND type = $2 ORDER BY seq
+SELECT id, seq, inventory_item_id, quantity_milli, type, ref_id, reason, by_user_id, at, unit_cost_e4, created_at, restaurant_id FROM stock_movements WHERE ref_id = ANY($1::uuid[]) AND type = $2 ORDER BY seq
 `
 
 type ListMovementsByRefsParams struct {
@@ -1152,6 +1178,7 @@ func (q *Queries) ListMovementsByRefs(ctx context.Context, arg ListMovementsByRe
 			&i.At,
 			&i.UnitCostE4,
 			&i.CreatedAt,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -1164,7 +1191,7 @@ func (q *Queries) ListMovementsByRefs(ctx context.Context, arg ListMovementsByRe
 }
 
 const listPostedCountLinesForItem = `-- name: ListPostedCountLinesForItem :many
-SELECT l.count_id, l.inventory_item_id, l.sort, l.counted_milli, l.counted_at, l.counted_seq, l.counted_by_user_id, l.recount, l.expected_milli, l.variance_milli, l.value_paisa FROM stock_count_lines l
+SELECT l.count_id, l.inventory_item_id, l.sort, l.counted_milli, l.counted_at, l.counted_seq, l.counted_by_user_id, l.recount, l.expected_milli, l.variance_milli, l.value_paisa, l.restaurant_id FROM stock_count_lines l
 JOIN stock_counts c ON c.id = l.count_id
 WHERE c.status = 'POSTED' AND l.inventory_item_id = $1
   AND l.counted_milli IS NOT NULL AND l.counted_at IS NOT NULL
@@ -1192,6 +1219,7 @@ func (q *Queries) ListPostedCountLinesForItem(ctx context.Context, inventoryItem
 			&i.ExpectedMilli,
 			&i.VarianceMilli,
 			&i.ValuePaisa,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -1204,7 +1232,7 @@ func (q *Queries) ListPostedCountLinesForItem(ctx context.Context, inventoryItem
 }
 
 const listStockCounts = `-- name: ListStockCounts :many
-SELECT id, number, status, list_id, label, started_by_user_id, started_at, submitted_by_user_id, submitted_at, posted_by_user_id, posted_at, discarded_reason, discarded_at, total_value_paisa FROM stock_counts ORDER BY number DESC
+SELECT id, number, status, list_id, label, started_by_user_id, started_at, submitted_by_user_id, submitted_at, posted_by_user_id, posted_at, discarded_reason, discarded_at, total_value_paisa, restaurant_id FROM stock_counts ORDER BY number DESC
 `
 
 func (q *Queries) ListStockCounts(ctx context.Context) ([]StockCount, error) {
@@ -1231,6 +1259,7 @@ func (q *Queries) ListStockCounts(ctx context.Context) ([]StockCount, error) {
 			&i.DiscardedReason,
 			&i.DiscardedAt,
 			&i.TotalValuePaisa,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -1296,7 +1325,7 @@ func (q *Queries) ListVariantRecipeIDs(ctx context.Context) ([]uuid.UUID, error)
 }
 
 const listVariantRecipeLines = `-- name: ListVariantRecipeLines :many
-SELECT variant_id, inventory_item_id, quantity_milli, sort FROM variant_recipe_lines WHERE variant_id = $1 ORDER BY sort
+SELECT variant_id, inventory_item_id, quantity_milli, sort, restaurant_id FROM variant_recipe_lines WHERE variant_id = $1 ORDER BY sort
 `
 
 func (q *Queries) ListVariantRecipeLines(ctx context.Context, variantID uuid.UUID) ([]VariantRecipeLine, error) {
@@ -1313,6 +1342,7 @@ func (q *Queries) ListVariantRecipeLines(ctx context.Context, variantID uuid.UUI
 			&i.InventoryItemID,
 			&i.QuantityMilli,
 			&i.Sort,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -1325,7 +1355,7 @@ func (q *Queries) ListVariantRecipeLines(ctx context.Context, variantID uuid.UUI
 }
 
 const listVoidedAfterCooking = `-- name: ListVoidedAfterCooking :many
-SELECT oi.id, oi.order_id, oi.client_id, oi.menu_item_id, oi.name_en, oi.name_ne, oi.variant_name_en, oi.variant_name_ne, oi.has_variant, oi.unit_price_paisa, oi.quantity, oi.note, oi.station_id, oi.status, oi.void_reason, oi.voided_by_user_id, oi.void_approved_by_user_id, oi.created_at, oi.invoice_id, oi.sent_at, oi.added_by_user_id, oi.variant_id, oi.modifier_ids, oi.source, COALESCE(u.name, '')::text AS approver_name
+SELECT oi.id, oi.order_id, oi.client_id, oi.menu_item_id, oi.name_en, oi.name_ne, oi.variant_name_en, oi.variant_name_ne, oi.has_variant, oi.unit_price_paisa, oi.quantity, oi.note, oi.station_id, oi.status, oi.void_reason, oi.voided_by_user_id, oi.void_approved_by_user_id, oi.created_at, oi.invoice_id, oi.sent_at, oi.added_by_user_id, oi.variant_id, oi.modifier_ids, oi.source, oi.restaurant_id, COALESCE(u.name, '')::text AS approver_name
 FROM order_items oi
 LEFT JOIN users u ON u.id = oi.void_approved_by_user_id
 WHERE oi.status = 'VOIDED' AND oi.void_approved_by_user_id IS NOT NULL
@@ -1363,6 +1393,7 @@ type ListVoidedAfterCookingRow struct {
 	VariantID            pgtype.UUID        `json:"variant_id"`
 	ModifierIds          []uuid.UUID        `json:"modifier_ids"`
 	Source               string             `json:"source"`
+	RestaurantID         uuid.UUID          `json:"restaurant_id"`
 	ApproverName         string             `json:"approver_name"`
 }
 
@@ -1401,6 +1432,7 @@ func (q *Queries) ListVoidedAfterCooking(ctx context.Context, arg ListVoidedAfte
 			&i.VariantID,
 			&i.ModifierIds,
 			&i.Source,
+			&i.RestaurantID,
 			&i.ApproverName,
 		); err != nil {
 			return nil, err
@@ -1414,7 +1446,7 @@ func (q *Queries) ListVoidedAfterCooking(ctx context.Context, arg ListVoidedAfte
 }
 
 const listVoidedAfterCookingSales = `-- name: ListVoidedAfterCookingSales :many
-SELECT m.id, m.seq, m.inventory_item_id, m.quantity_milli, m.type, m.ref_id, m.reason, m.by_user_id, m.at, m.unit_cost_e4, m.created_at FROM stock_movements m
+SELECT m.id, m.seq, m.inventory_item_id, m.quantity_milli, m.type, m.ref_id, m.reason, m.by_user_id, m.at, m.unit_cost_e4, m.created_at, m.restaurant_id FROM stock_movements m
 JOIN order_items oi ON oi.id = m.ref_id
 WHERE m.type = 'SALE' AND oi.status = 'VOIDED' AND oi.void_approved_by_user_id IS NOT NULL
   AND ($1::timestamptz IS NULL OR m.at > $1)
@@ -1449,6 +1481,7 @@ func (q *Queries) ListVoidedAfterCookingSales(ctx context.Context, arg ListVoide
 			&i.At,
 			&i.UnitCostE4,
 			&i.CreatedAt,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -1461,7 +1494,7 @@ func (q *Queries) ListVoidedAfterCookingSales(ctx context.Context, arg ListVoide
 }
 
 const listWasteInRange = `-- name: ListWasteInRange :many
-SELECT w.id, w.request_id, w.inventory_item_id, w.menu_item_id, w.variant_id, w.modifier_ids, w.name_en, w.name_ne, w.unit, w.quantity_milli, w.reason, w.note, w.by_user_id, w.approved_by_user_id, w.at, w.value_paisa, COALESCE(u.name, '')::text AS by_name, COALESCE(a.name, '')::text AS approved_by_name
+SELECT w.id, w.request_id, w.inventory_item_id, w.menu_item_id, w.variant_id, w.modifier_ids, w.name_en, w.name_ne, w.unit, w.quantity_milli, w.reason, w.note, w.by_user_id, w.approved_by_user_id, w.at, w.value_paisa, w.restaurant_id, COALESCE(u.name, '')::text AS by_name, COALESCE(a.name, '')::text AS approved_by_name
 FROM waste_entries w
 JOIN users u ON u.id = w.by_user_id
 LEFT JOIN users a ON a.id = w.approved_by_user_id
@@ -1491,6 +1524,7 @@ type ListWasteInRangeRow struct {
 	ApprovedByUserID pgtype.UUID `json:"approved_by_user_id"`
 	At               time.Time   `json:"at"`
 	ValuePaisa       int64       `json:"value_paisa"`
+	RestaurantID     uuid.UUID   `json:"restaurant_id"`
 	ByName           string      `json:"by_name"`
 	ApprovedByName   string      `json:"approved_by_name"`
 }
@@ -1521,6 +1555,7 @@ func (q *Queries) ListWasteInRange(ctx context.Context, arg ListWasteInRangePara
 			&i.ApprovedByUserID,
 			&i.At,
 			&i.ValuePaisa,
+			&i.RestaurantID,
 			&i.ByName,
 			&i.ApprovedByName,
 		); err != nil {
@@ -1651,7 +1686,7 @@ func (q *Queries) SetCountLineResult(ctx context.Context, arg SetCountLineResult
 const setInventoryTracked = `-- name: SetInventoryTracked :one
 UPDATE inventory_items SET tracked = $2, version = version + 1, updated_at = now()
 WHERE id = $1
-RETURNING id, version, name_en, name_ne, unit, tracked, low_stock_milli, active, unit_cost_e4, packs, sort, on_hand_milli, created_at, updated_at
+RETURNING id, version, name_en, name_ne, unit, tracked, low_stock_milli, active, unit_cost_e4, packs, sort, on_hand_milli, created_at, updated_at, restaurant_id
 `
 
 type SetInventoryTrackedParams struct {
@@ -1677,6 +1712,7 @@ func (q *Queries) SetInventoryTracked(ctx context.Context, arg SetInventoryTrack
 		&i.OnHandMilli,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -1713,7 +1749,7 @@ func (q *Queries) SubmitStockCount(ctx context.Context, arg SubmitStockCountPara
 }
 
 const updateCountList = `-- name: UpdateCountList :one
-UPDATE count_lists SET name = $2, inventory_item_ids = $3::uuid[] WHERE id = $1 RETURNING id, name, inventory_item_ids, created_at
+UPDATE count_lists SET name = $2, inventory_item_ids = $3::uuid[] WHERE id = $1 RETURNING id, name, inventory_item_ids, created_at, restaurant_id
 `
 
 type UpdateCountListParams struct {
@@ -1730,6 +1766,7 @@ func (q *Queries) UpdateCountList(ctx context.Context, arg UpdateCountListParams
 		&i.Name,
 		&i.InventoryItemIds,
 		&i.CreatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -1739,7 +1776,7 @@ UPDATE inventory_items SET
     version = version + 1, name_en = $3, name_ne = $4, unit = $5, low_stock_milli = $6,
     active = $7, unit_cost_e4 = $8, packs = $9, updated_at = now()
 WHERE id = $1 AND version = $2
-RETURNING id, version, name_en, name_ne, unit, tracked, low_stock_milli, active, unit_cost_e4, packs, sort, on_hand_milli, created_at, updated_at
+RETURNING id, version, name_en, name_ne, unit, tracked, low_stock_milli, active, unit_cost_e4, packs, sort, on_hand_milli, created_at, updated_at, restaurant_id
 `
 
 type UpdateInventoryItemParams struct {
@@ -1782,6 +1819,7 @@ func (q *Queries) UpdateInventoryItem(ctx context.Context, arg UpdateInventoryIt
 		&i.OnHandMilli,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }

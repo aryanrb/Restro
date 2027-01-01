@@ -154,6 +154,31 @@ func (q *Queries) GetStaffGrant(ctx context.Context, arg GetStaffGrantParams) (R
 	return i, err
 }
 
+const listRestaurantIDs = `-- name: ListRestaurantIDs :many
+SELECT id FROM restaurants ORDER BY created_at, id
+`
+
+// Every restaurant, for background jobs that run once per restaurant.
+func (q *Queries) ListRestaurantIDs(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listRestaurantIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRestaurantsForUser = `-- name: ListRestaurantsForUser :many
 SELECT r.id, r.organisation_id, r.name, r.created_at, r.trial_ends_at, r.paid_until, r.paused, r.founding, r.email_verified, r.verify_by, r.price_npr, r.mobile, r.city, r.printer_tested, r.cash_only, r.no_pan, r.checklist_dismissed FROM restaurants r
 JOIN restaurant_staff rs ON rs.restaurant_id = r.id
@@ -198,6 +223,42 @@ func (q *Queries) ListRestaurantsForUser(ctx context.Context, userID uuid.UUID) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const seedRestaurantRows = `-- name: SeedRestaurantRows :exec
+WITH s AS (
+    INSERT INTO settings (name_en, billing_mode) VALUES ($1::text, 'ESTIMATE')
+), a AS (
+    INSERT INTO alert_config DEFAULT VALUES
+), an AS (
+    INSERT INTO analytics_settings DEFAULT VALUES
+), r AS (
+    INSERT INTO reservation_settings DEFAULT VALUES
+), l AS (
+    INSERT INTO loyalty_settings DEFAULT VALUES
+), c AS (
+    INSERT INTO purchase_counters (kind, next_number) VALUES ('PURCHASE', 1), ('PAYMENT', 1)
+)
+INSERT INTO calendar_events (key, name_en, name_ne, from_date, to_date, kind, built_in, approximate)
+SELECT key, name_en, name_ne, from_date, to_date, kind, true, approximate
+FROM calendar_event_templates
+`
+
+// The per-restaurant singleton and counter rows of a new restaurant. Runs inside
+// the creating transaction, after SetRestaurantScope (restaurant_id defaults from it).
+func (q *Queries) SeedRestaurantRows(ctx context.Context, name string) error {
+	_, err := q.db.Exec(ctx, seedRestaurantRows, name)
+	return err
+}
+
+const setRestaurantScope = `-- name: SetRestaurantScope :exec
+SELECT set_config('app.restaurant_id', $1::text, true)
+`
+
+// Acts for a restaurant until the end of the current transaction.
+func (q *Queries) SetRestaurantScope(ctx context.Context, restaurantID string) error {
+	_, err := q.db.Exec(ctx, setRestaurantScope, restaurantID)
+	return err
 }
 
 const upsertStaffGrant = `-- name: UpsertStaffGrant :exec

@@ -112,7 +112,7 @@ func (q *Queries) AlertAuditEntries(ctx context.Context, ids []int64) ([]AlertAu
 }
 
 const alertClosedShiftsSince = `-- name: AlertClosedShiftsSince :many
-SELECT id, cashier_user_id, opened_at, closed_at, opening_float_paisa, counted_cash_paisa, note, status, closing_note FROM shifts WHERE cashier_user_id = $1 AND status = 'CLOSED' AND closed_at >= $2 ORDER BY closed_at
+SELECT id, cashier_user_id, opened_at, closed_at, opening_float_paisa, counted_cash_paisa, note, status, closing_note, restaurant_id FROM shifts WHERE cashier_user_id = $1 AND status = 'CLOSED' AND closed_at >= $2 ORDER BY closed_at
 `
 
 type AlertClosedShiftsSinceParams struct {
@@ -139,6 +139,7 @@ func (q *Queries) AlertClosedShiftsSince(ctx context.Context, arg AlertClosedShi
 			&i.Note,
 			&i.Status,
 			&i.ClosingNote,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -319,7 +320,7 @@ func (q *Queries) AlertDaySales(ctx context.Context, arg AlertDaySalesParams) (A
 }
 
 const alertDayShifts = `-- name: AlertDayShifts :many
-SELECT s.id, s.cashier_user_id, s.opened_at, s.closed_at, s.opening_float_paisa, s.counted_cash_paisa, s.note, s.status, s.closing_note, u.name AS user_name FROM shifts s JOIN users u ON u.id = s.cashier_user_id
+SELECT s.id, s.cashier_user_id, s.opened_at, s.closed_at, s.opening_float_paisa, s.counted_cash_paisa, s.note, s.status, s.closing_note, s.restaurant_id, u.name AS user_name FROM shifts s JOIN users u ON u.id = s.cashier_user_id
 WHERE s.opened_at >= $1 AND s.opened_at < $2
 ORDER BY s.opened_at, s.id
 `
@@ -339,6 +340,7 @@ type AlertDayShiftsRow struct {
 	Note              string             `json:"note"`
 	Status            string             `json:"status"`
 	ClosingNote       string             `json:"closing_note"`
+	RestaurantID      uuid.UUID          `json:"restaurant_id"`
 	UserName          string             `json:"user_name"`
 }
 
@@ -361,6 +363,7 @@ func (q *Queries) AlertDayShifts(ctx context.Context, arg AlertDayShiftsParams) 
 			&i.Note,
 			&i.Status,
 			&i.ClosingNote,
+			&i.RestaurantID,
 			&i.UserName,
 		); err != nil {
 			return nil, err
@@ -478,7 +481,7 @@ func (q *Queries) AlertEntityAudit(ctx context.Context, arg AlertEntityAuditPara
 
 const alertOpenShiftOf = `-- name: AlertOpenShiftOf :one
 
-SELECT id, cashier_user_id, opened_at, closed_at, opening_float_paisa, counted_cash_paisa, note, status, closing_note FROM shifts WHERE cashier_user_id = $1 AND status = 'OPEN' ORDER BY opened_at DESC LIMIT 1
+SELECT id, cashier_user_id, opened_at, closed_at, opening_float_paisa, counted_cash_paisa, note, status, closing_note, restaurant_id FROM shifts WHERE cashier_user_id = $1 AND status = 'OPEN' ORDER BY opened_at DESC LIMIT 1
 `
 
 // --- rule look-backs ---
@@ -495,6 +498,7 @@ func (q *Queries) AlertOpenShiftOf(ctx context.Context, cashierUserID uuid.UUID)
 		&i.Note,
 		&i.Status,
 		&i.ClosingNote,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -516,7 +520,7 @@ func (q *Queries) AlertPushExists(ctx context.Context, arg AlertPushExistsParams
 }
 
 const alertRebillSource = `-- name: AlertRebillSource :one
-SELECT c.id, c.fiscal_year, c.number, c.mode, c.bs_date, c.bs_year, c.bs_month, c.bs_day, c.ad_datetime, c.order_id, c.buyer_name, c.buyer_pan, c.subtotal_paisa, c.discount_paisa, c.service_charge_paisa, c.taxable_paisa, c.vat_paisa, c.rounding_paisa, c.total_paisa, c.discount_reason, c.discount_approved_by_user_id, c.status, c.cancel_reason, c.cancelled_by_user_id, c.cancel_approved_by_user_id, c.cancelled_at, c.print_count, c.created_by_user_id, c.created_at, c.display_number, c.seller_name_en, c.seller_name_ne, c.seller_address, c.seller_pan_number, c.seller_vat_rate_bp, c.seller_vat_registered, c.seller_logo_url, c.issued_by_name, c.place, c.order_client_id, c.loyalty_customer_id, c.reward_paisa, c.loyalty_snapshot FROM invoices c
+SELECT c.id, c.fiscal_year, c.number, c.mode, c.bs_date, c.bs_year, c.bs_month, c.bs_day, c.ad_datetime, c.order_id, c.buyer_name, c.buyer_pan, c.subtotal_paisa, c.discount_paisa, c.service_charge_paisa, c.taxable_paisa, c.vat_paisa, c.rounding_paisa, c.total_paisa, c.discount_reason, c.discount_approved_by_user_id, c.status, c.cancel_reason, c.cancelled_by_user_id, c.cancel_approved_by_user_id, c.cancelled_at, c.print_count, c.created_by_user_id, c.created_at, c.display_number, c.seller_name_en, c.seller_name_ne, c.seller_address, c.seller_pan_number, c.seller_vat_rate_bp, c.seller_vat_registered, c.seller_logo_url, c.issued_by_name, c.place, c.order_client_id, c.loyalty_customer_id, c.reward_paisa, c.loyalty_snapshot, c.restaurant_id FROM invoices c
 WHERE c.status = 'CANCELLED' AND c.order_id = $1 AND c.cancelled_at >= $2 AND c.total_paisa > $3
   AND EXISTS (SELECT 1 FROM invoice_lines cl JOIN invoice_lines nl ON nl.order_item_id = cl.order_item_id
               WHERE cl.invoice_id = c.id AND nl.invoice_id = $4)
@@ -585,6 +589,7 @@ func (q *Queries) AlertRebillSource(ctx context.Context, arg AlertRebillSourcePa
 		&i.LoyaltyCustomerID,
 		&i.RewardPaisa,
 		&i.LoyaltySnapshot,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -830,7 +835,7 @@ func (q *Queries) DeleteUserPushSubscription(ctx context.Context, arg DeleteUser
 }
 
 const getAlert = `-- name: GetAlert :one
-SELECT id, seq, rule, severity, status, subject_user_id, approver_ids, involved_ids, subject, num_params, text_params, count, business_date, first_at, last_at, shift_id, invoice_id, audit_ids, group_key, dedup_key, resolved_by_user_id, resolved_at, note, version FROM alerts WHERE id = $1
+SELECT id, seq, rule, severity, status, subject_user_id, approver_ids, involved_ids, subject, num_params, text_params, count, business_date, first_at, last_at, shift_id, invoice_id, audit_ids, group_key, dedup_key, resolved_by_user_id, resolved_at, note, version, restaurant_id FROM alerts WHERE id = $1
 `
 
 func (q *Queries) GetAlert(ctx context.Context, id uuid.UUID) (Alert, error) {
@@ -861,13 +866,14 @@ func (q *Queries) GetAlert(ctx context.Context, id uuid.UUID) (Alert, error) {
 		&i.ResolvedAt,
 		&i.Note,
 		&i.Version,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getAlertConfig = `-- name: GetAlertConfig :one
 
-SELECT id, overrides, opening_hours, after_hours_grace_minutes, quiet_from, quiet_to, daily_push_cap, recipient_ids, updated_at FROM alert_config WHERE id = 1
+SELECT id, overrides, opening_hours, after_hours_grace_minutes, quiet_from, quiet_to, daily_push_cap, recipient_ids, updated_at, restaurant_id FROM alert_config WHERE restaurant_id = app_restaurant_id()
 `
 
 // --- config ---
@@ -884,13 +890,14 @@ func (q *Queries) GetAlertConfig(ctx context.Context) (AlertConfig, error) {
 		&i.DailyPushCap,
 		&i.RecipientIds,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getAlertPush = `-- name: GetAlertPush :one
 
-SELECT id, at, business_date, kind, rule, amount_paisa, count, alert_id, exclude_ids FROM alert_pushes WHERE id = $1
+SELECT id, at, business_date, kind, rule, amount_paisa, count, alert_id, exclude_ids, restaurant_id FROM alert_pushes WHERE id = $1
 `
 
 // --- Web Push ---
@@ -907,6 +914,7 @@ func (q *Queries) GetAlertPush(ctx context.Context, id uuid.UUID) (AlertPush, er
 		&i.Count,
 		&i.AlertID,
 		&i.ExcludeIds,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -916,7 +924,7 @@ INSERT INTO alert_pushes (at, business_date, kind, rule, amount_paisa, count, al
 VALUES ($1, $2, $3, $4, $5::bigint, $6::int,
         $7::uuid, $8::uuid[])
 ON CONFLICT DO NOTHING
-RETURNING id, at, business_date, kind, rule, amount_paisa, count, alert_id, exclude_ids
+RETURNING id, at, business_date, kind, rule, amount_paisa, count, alert_id, exclude_ids, restaurant_id
 `
 
 type InsertAlertPushParams struct {
@@ -960,6 +968,7 @@ func (q *Queries) InsertAlertPush(ctx context.Context, arg InsertAlertPushParams
 			&i.Count,
 			&i.AlertID,
 			&i.ExcludeIds,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -975,7 +984,7 @@ const insertAuditReturning = `-- name: InsertAuditReturning :one
 
 INSERT INTO audit_log (actor_user_id, action, entity, entity_id, before, after, reason, approver_user_id, device_label)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-RETURNING id, actor_user_id, action, entity, entity_id, before, after, reason, approver_user_id, device_label, created_at
+RETURNING id, actor_user_id, action, entity, entity_id, before, after, reason, approver_user_id, device_label, created_at, restaurant_id
 `
 
 type InsertAuditReturningParams struct {
@@ -1018,13 +1027,14 @@ func (q *Queries) InsertAuditReturning(ctx context.Context, arg InsertAuditRetur
 		&i.ApproverUserID,
 		&i.DeviceLabel,
 		&i.CreatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const listAlertPushes = `-- name: ListAlertPushes :many
-SELECT id, at, business_date, kind, rule, amount_paisa, count, alert_id, exclude_ids FROM (
-    SELECT id, at, business_date, kind, rule, amount_paisa, count, alert_id, exclude_ids FROM alert_pushes
+SELECT id, at, business_date, kind, rule, amount_paisa, count, alert_id, exclude_ids, restaurant_id FROM (
+    SELECT id, at, business_date, kind, rule, amount_paisa, count, alert_id, exclude_ids, restaurant_id FROM alert_pushes
     WHERE $1::uuid IS NULL OR NOT ($1::uuid = ANY (exclude_ids))
     ORDER BY at DESC, id DESC
     LIMIT 30
@@ -1051,6 +1061,7 @@ func (q *Queries) ListAlertPushes(ctx context.Context, viewer pgtype.UUID) ([]Al
 			&i.Count,
 			&i.AlertID,
 			&i.ExcludeIds,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -1063,7 +1074,7 @@ func (q *Queries) ListAlertPushes(ctx context.Context, viewer pgtype.UUID) ([]Al
 }
 
 const listAlerts = `-- name: ListAlerts :many
-SELECT id, seq, rule, severity, status, subject_user_id, approver_ids, involved_ids, subject, num_params, text_params, count, business_date, first_at, last_at, shift_id, invoice_id, audit_ids, group_key, dedup_key, resolved_by_user_id, resolved_at, note, version FROM alerts
+SELECT id, seq, rule, severity, status, subject_user_id, approver_ids, involved_ids, subject, num_params, text_params, count, business_date, first_at, last_at, shift_id, invoice_id, audit_ids, group_key, dedup_key, resolved_by_user_id, resolved_at, note, version, restaurant_id FROM alerts
 WHERE ($1::uuid IS NULL OR NOT ($1::uuid = ANY (involved_ids)))
   AND ($2::text = '' OR status = $2::text)
   AND ($3::text = '' OR rule = $3::text)
@@ -1125,6 +1136,7 @@ func (q *Queries) ListAlerts(ctx context.Context, arg ListAlertsParams) ([]Alert
 			&i.ResolvedAt,
 			&i.Note,
 			&i.Version,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -1137,21 +1149,22 @@ func (q *Queries) ListAlerts(ctx context.Context, arg ListAlertsParams) ([]Alert
 }
 
 const listPushTargets = `-- name: ListPushTargets :many
-SELECT s.id, s.user_id, s.endpoint, s.p256dh, s.auth, s.device_label, s.created_at, u.language, u.role FROM push_subscriptions s JOIN users u ON u.id = s.user_id
+SELECT s.id, s.user_id, s.endpoint, s.p256dh, s.auth, s.device_label, s.created_at, s.restaurant_id, u.language, u.role FROM push_subscriptions s JOIN users u ON u.id = s.user_id
 WHERE u.active AND s.user_id = ANY ($1::uuid[])
 ORDER BY s.created_at
 `
 
 type ListPushTargetsRow struct {
-	ID          uuid.UUID `json:"id"`
-	UserID      uuid.UUID `json:"user_id"`
-	Endpoint    string    `json:"endpoint"`
-	P256dh      string    `json:"p256dh"`
-	Auth        string    `json:"auth"`
-	DeviceLabel string    `json:"device_label"`
-	CreatedAt   time.Time `json:"created_at"`
-	Language    string    `json:"language"`
-	Role        string    `json:"role"`
+	ID           uuid.UUID `json:"id"`
+	UserID       uuid.UUID `json:"user_id"`
+	Endpoint     string    `json:"endpoint"`
+	P256dh       string    `json:"p256dh"`
+	Auth         string    `json:"auth"`
+	DeviceLabel  string    `json:"device_label"`
+	CreatedAt    time.Time `json:"created_at"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	Language     string    `json:"language"`
+	Role         string    `json:"role"`
 }
 
 // Subscriptions of active users with one of the given ids, with their language.
@@ -1172,6 +1185,7 @@ func (q *Queries) ListPushTargets(ctx context.Context, userIds []uuid.UUID) ([]L
 			&i.Auth,
 			&i.DeviceLabel,
 			&i.CreatedAt,
+			&i.RestaurantID,
 			&i.Language,
 			&i.Role,
 		); err != nil {
@@ -1186,7 +1200,7 @@ func (q *Queries) ListPushTargets(ctx context.Context, userIds []uuid.UUID) ([]L
 }
 
 const lockAlerts = `-- name: LockAlerts :many
-SELECT id, seq, rule, severity, status, subject_user_id, approver_ids, involved_ids, subject, num_params, text_params, count, business_date, first_at, last_at, shift_id, invoice_id, audit_ids, group_key, dedup_key, resolved_by_user_id, resolved_at, note, version FROM alerts WHERE id = ANY ($1::uuid[]) ORDER BY id FOR UPDATE
+SELECT id, seq, rule, severity, status, subject_user_id, approver_ids, involved_ids, subject, num_params, text_params, count, business_date, first_at, last_at, shift_id, invoice_id, audit_ids, group_key, dedup_key, resolved_by_user_id, resolved_at, note, version, restaurant_id FROM alerts WHERE id = ANY ($1::uuid[]) ORDER BY id FOR UPDATE
 `
 
 func (q *Queries) LockAlerts(ctx context.Context, ids []uuid.UUID) ([]Alert, error) {
@@ -1223,6 +1237,7 @@ func (q *Queries) LockAlerts(ctx context.Context, ids []uuid.UUID) ([]Alert, err
 			&i.ResolvedAt,
 			&i.Note,
 			&i.Version,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -1237,7 +1252,7 @@ func (q *Queries) LockAlerts(ctx context.Context, ids []uuid.UUID) ([]Alert, err
 const resolveAlert = `-- name: ResolveAlert :one
 UPDATE alerts SET status = $1, note = $2, resolved_by_user_id = $3, resolved_at = now(), version = version + 1
 WHERE id = $4
-RETURNING id, seq, rule, severity, status, subject_user_id, approver_ids, involved_ids, subject, num_params, text_params, count, business_date, first_at, last_at, shift_id, invoice_id, audit_ids, group_key, dedup_key, resolved_by_user_id, resolved_at, note, version
+RETURNING id, seq, rule, severity, status, subject_user_id, approver_ids, involved_ids, subject, num_params, text_params, count, business_date, first_at, last_at, shift_id, invoice_id, audit_ids, group_key, dedup_key, resolved_by_user_id, resolved_at, note, version, restaurant_id
 `
 
 type ResolveAlertParams struct {
@@ -1280,6 +1295,7 @@ func (q *Queries) ResolveAlert(ctx context.Context, arg ResolveAlertParams) (Ale
 		&i.ResolvedAt,
 		&i.Note,
 		&i.Version,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -1288,8 +1304,8 @@ const updateAlertConfig = `-- name: UpdateAlertConfig :one
 UPDATE alert_config SET overrides = $1, opening_hours = $2,
     after_hours_grace_minutes = $3, quiet_from = $4, quiet_to = $5,
     daily_push_cap = $6, recipient_ids = $7::uuid[], updated_at = now()
-WHERE id = 1
-RETURNING id, overrides, opening_hours, after_hours_grace_minutes, quiet_from, quiet_to, daily_push_cap, recipient_ids, updated_at
+WHERE restaurant_id = app_restaurant_id()
+RETURNING id, overrides, opening_hours, after_hours_grace_minutes, quiet_from, quiet_to, daily_push_cap, recipient_ids, updated_at, restaurant_id
 `
 
 type UpdateAlertConfigParams struct {
@@ -1323,6 +1339,7 @@ func (q *Queries) UpdateAlertConfig(ctx context.Context, arg UpdateAlertConfigPa
 		&i.DailyPushCap,
 		&i.RecipientIds,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -1333,7 +1350,7 @@ INSERT INTO alerts (rule, severity, subject_user_id, approver_ids, involved_ids,
 VALUES ($1, $2, $3::uuid, $4::uuid[], $5::uuid[], $6,
         $7, $8, $9, $10, $10, $11::uuid, $12::uuid,
         ARRAY[$13::bigint], $14, $15::text)
-ON CONFLICT (rule, group_key) WHERE status = 'OPEN' DO UPDATE SET
+ON CONFLICT (restaurant_id, rule, group_key) WHERE status = 'OPEN' DO UPDATE SET
     count = alerts.count + 1,
     last_at = EXCLUDED.last_at,
     num_params = EXCLUDED.num_params,
@@ -1344,7 +1361,7 @@ ON CONFLICT (rule, group_key) WHERE status = 'OPEN' DO UPDATE SET
     involved_ids = ARRAY(SELECT DISTINCT x FROM unnest(alerts.involved_ids || EXCLUDED.involved_ids) AS x),
     audit_ids = alerts.audit_ids || EXCLUDED.audit_ids,
     version = alerts.version + 1
-RETURNING id, seq, rule, severity, status, subject_user_id, approver_ids, involved_ids, subject, num_params, text_params, count, business_date, first_at, last_at, shift_id, invoice_id, audit_ids, group_key, dedup_key, resolved_by_user_id, resolved_at, note, version
+RETURNING id, seq, rule, severity, status, subject_user_id, approver_ids, involved_ids, subject, num_params, text_params, count, business_date, first_at, last_at, shift_id, invoice_id, audit_ids, group_key, dedup_key, resolved_by_user_id, resolved_at, note, version, restaurant_id
 `
 
 type UpsertAlertParams struct {
@@ -1412,6 +1429,7 @@ func (q *Queries) UpsertAlert(ctx context.Context, arg UpsertAlertParams) (Alert
 		&i.ResolvedAt,
 		&i.Note,
 		&i.Version,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -1422,7 +1440,7 @@ VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (endpoint) DO UPDATE
 SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth,
     device_label = EXCLUDED.device_label, created_at = now()
-RETURNING id, user_id, endpoint, p256dh, auth, device_label, created_at
+RETURNING id, user_id, endpoint, p256dh, auth, device_label, created_at, restaurant_id
 `
 
 type UpsertPushSubscriptionParams struct {
@@ -1451,6 +1469,7 @@ func (q *Queries) UpsertPushSubscription(ctx context.Context, arg UpsertPushSubs
 		&i.Auth,
 		&i.DeviceLabel,
 		&i.CreatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }

@@ -1,13 +1,13 @@
 -- Loyalty stamp card: settings, members (customers), the append-only ledger.
 
 -- name: GetLoyaltySettings :one
-SELECT * FROM loyalty_settings WHERE id;
+SELECT * FROM loyalty_settings WHERE restaurant_id = app_restaurant_id();
 
 -- name: UpdateLoyaltySettings :one
 UPDATE loyalty_settings
 SET enabled = $1, stamps_per_reward = $2, min_spend_paisa = $3, reward_value_paisa = $4,
     expiry_months = $5, credit_bills_earn = $6, birthday_reward_paisa = $7, updated_at = now()
-WHERE id
+WHERE restaurant_id = app_restaurant_id()
 RETURNING *;
 
 -- name: LoyaltyCustomerByPhone :one

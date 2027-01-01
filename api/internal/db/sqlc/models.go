@@ -36,6 +36,7 @@ type Alert struct {
 	ResolvedAt       pgtype.Timestamptz `json:"resolved_at"`
 	Note             string             `json:"note"`
 	Version          int64              `json:"version"`
+	RestaurantID     uuid.UUID          `json:"restaurant_id"`
 }
 
 type AlertConfig struct {
@@ -48,6 +49,7 @@ type AlertConfig struct {
 	DailyPushCap           int32       `json:"daily_push_cap"`
 	RecipientIds           []uuid.UUID `json:"recipient_ids"`
 	UpdatedAt              time.Time   `json:"updated_at"`
+	RestaurantID           uuid.UUID   `json:"restaurant_id"`
 }
 
 type AlertPush struct {
@@ -60,17 +62,20 @@ type AlertPush struct {
 	Count        pgtype.Int4 `json:"count"`
 	AlertID      pgtype.UUID `json:"alert_id"`
 	ExcludeIds   []uuid.UUID `json:"exclude_ids"`
+	RestaurantID uuid.UUID   `json:"restaurant_id"`
 }
 
 type AnalyticsDay struct {
-	Day     pgtype.Date `json:"day"`
-	Summary []byte      `json:"summary"`
-	BuiltAt time.Time   `json:"built_at"`
+	Day          pgtype.Date `json:"day"`
+	Summary      []byte      `json:"summary"`
+	BuiltAt      time.Time   `json:"built_at"`
+	RestaurantID uuid.UUID   `json:"restaurant_id"`
 }
 
 type AnalyticsDirtyDay struct {
-	Day      pgtype.Date `json:"day"`
-	MarkedAt time.Time   `json:"marked_at"`
+	Day          pgtype.Date `json:"day"`
+	MarkedAt     time.Time   `json:"marked_at"`
+	RestaurantID uuid.UUID   `json:"restaurant_id"`
 }
 
 type AnalyticsSetting struct {
@@ -78,13 +83,15 @@ type AnalyticsSetting struct {
 	ManagersSeeStaff []uuid.UUID `json:"managers_see_staff"`
 	HighlightRules   bool        `json:"highlight_rules"`
 	UpdatedAt        time.Time   `json:"updated_at"`
+	RestaurantID     uuid.UUID   `json:"restaurant_id"`
 }
 
 type Area struct {
-	ID     uuid.UUID `json:"id"`
-	NameEn string    `json:"name_en"`
-	NameNe string    `json:"name_ne"`
-	Sort   int32     `json:"sort"`
+	ID           uuid.UUID `json:"id"`
+	NameEn       string    `json:"name_en"`
+	NameNe       string    `json:"name_ne"`
+	Sort         int32     `json:"sort"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
 }
 
 type AuditLog struct {
@@ -99,6 +106,7 @@ type AuditLog struct {
 	ApproverUserID pgtype.UUID `json:"approver_user_id"`
 	DeviceLabel    pgtype.Text `json:"device_label"`
 	CreatedAt      time.Time   `json:"created_at"`
+	RestaurantID   uuid.UUID   `json:"restaurant_id"`
 }
 
 type CalendarEvent struct {
@@ -114,17 +122,30 @@ type CalendarEvent struct {
 	Approximate     bool        `json:"approximate"`
 	CreatedAt       time.Time   `json:"created_at"`
 	UpdatedAt       time.Time   `json:"updated_at"`
+	RestaurantID    uuid.UUID   `json:"restaurant_id"`
+}
+
+type CalendarEventTemplate struct {
+	ID          int32       `json:"id"`
+	Key         string      `json:"key"`
+	NameEn      string      `json:"name_en"`
+	NameNe      string      `json:"name_ne"`
+	FromDate    pgtype.Date `json:"from_date"`
+	ToDate      pgtype.Date `json:"to_date"`
+	Kind        string      `json:"kind"`
+	Approximate bool        `json:"approximate"`
 }
 
 type CbmsOutbox struct {
-	ID        uuid.UUID `json:"id"`
-	InvoiceID uuid.UUID `json:"invoice_id"`
-	Kind      string    `json:"kind"`
-	Payload   []byte    `json:"payload"`
-	Status    string    `json:"status"`
-	Attempts  int32     `json:"attempts"`
-	LastError string    `json:"last_error"`
-	CreatedAt time.Time `json:"created_at"`
+	ID           uuid.UUID `json:"id"`
+	InvoiceID    uuid.UUID `json:"invoice_id"`
+	Kind         string    `json:"kind"`
+	Payload      []byte    `json:"payload"`
+	Status       string    `json:"status"`
+	Attempts     int32     `json:"attempts"`
+	LastError    string    `json:"last_error"`
+	CreatedAt    time.Time `json:"created_at"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
 }
 
 type CountList struct {
@@ -132,6 +153,7 @@ type CountList struct {
 	Name             string      `json:"name"`
 	InventoryItemIds []uuid.UUID `json:"inventory_item_ids"`
 	CreatedAt        time.Time   `json:"created_at"`
+	RestaurantID     uuid.UUID   `json:"restaurant_id"`
 }
 
 type Customer struct {
@@ -154,6 +176,7 @@ type Customer struct {
 	LoyaltyConsentAt      pgtype.Timestamptz `json:"loyalty_consent_at"`
 	BirthMonthBs          pgtype.Int2        `json:"birth_month_bs"`
 	CardToken             pgtype.Text        `json:"card_token"`
+	RestaurantID          uuid.UUID          `json:"restaurant_id"`
 }
 
 type CustomerBalance struct {
@@ -179,6 +202,7 @@ type DiningTable struct {
 	Active        bool      `json:"active"`
 	GuestCode     string    `json:"guest_code"`
 	GuestOrdering bool      `json:"guest_ordering"`
+	RestaurantID  uuid.UUID `json:"restaurant_id"`
 }
 
 type GuestRequest struct {
@@ -193,6 +217,7 @@ type GuestRequest struct {
 	HandledByUserID pgtype.UUID        `json:"handled_by_user_id"`
 	HandledAt       pgtype.Timestamptz `json:"handled_at"`
 	CreatedAt       time.Time          `json:"created_at"`
+	RestaurantID    uuid.UUID          `json:"restaurant_id"`
 }
 
 type InventoryItem struct {
@@ -210,6 +235,7 @@ type InventoryItem struct {
 	OnHandMilli   int64     `json:"on_hand_milli"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
+	RestaurantID  uuid.UUID `json:"restaurant_id"`
 }
 
 type Invoice struct {
@@ -256,12 +282,14 @@ type Invoice struct {
 	LoyaltyCustomerID        pgtype.UUID        `json:"loyalty_customer_id"`
 	RewardPaisa              int64              `json:"reward_paisa"`
 	LoyaltySnapshot          []byte             `json:"loyalty_snapshot"`
+	RestaurantID             uuid.UUID          `json:"restaurant_id"`
 }
 
 type InvoiceCounter struct {
-	FiscalYear string `json:"fiscal_year"`
-	Mode       string `json:"mode"`
-	NextNumber int32  `json:"next_number"`
+	FiscalYear   string    `json:"fiscal_year"`
+	Mode         string    `json:"mode"`
+	NextNumber   int32     `json:"next_number"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
 }
 
 type InvoiceLine struct {
@@ -277,6 +305,7 @@ type InvoiceLine struct {
 	LineTotalPaisa    int64       `json:"line_total_paisa"`
 	OrderItemClientID pgtype.UUID `json:"order_item_client_id"`
 	VariantNameNe     string      `json:"variant_name_ne"`
+	RestaurantID      uuid.UUID   `json:"restaurant_id"`
 }
 
 type InvoicePrint struct {
@@ -284,11 +313,13 @@ type InvoicePrint struct {
 	InvoiceID       uuid.UUID `json:"invoice_id"`
 	PrintedAt       time.Time `json:"printed_at"`
 	PrintedByUserID uuid.UUID `json:"printed_by_user_id"`
+	RestaurantID    uuid.UUID `json:"restaurant_id"`
 }
 
 type ItemModifierGroup struct {
-	ItemID  uuid.UUID `json:"item_id"`
-	GroupID uuid.UUID `json:"group_id"`
+	ItemID       uuid.UUID `json:"item_id"`
+	GroupID      uuid.UUID `json:"group_id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
 }
 
 type ItemPurchaseSetting struct {
@@ -297,15 +328,17 @@ type ItemPurchaseSetting struct {
 	DefaultUnitKey      pgtype.Text `json:"default_unit_key"`
 	BuyUpToMilli        pgtype.Int8 `json:"buy_up_to_milli"`
 	UpdatedAt           time.Time   `json:"updated_at"`
+	RestaurantID        uuid.UUID   `json:"restaurant_id"`
 }
 
 type ItemVariant struct {
-	ID         uuid.UUID `json:"id"`
-	ItemID     uuid.UUID `json:"item_id"`
-	NameEn     string    `json:"name_en"`
-	NameNe     string    `json:"name_ne"`
-	PricePaisa int64     `json:"price_paisa"`
-	Sort       int32     `json:"sort"`
+	ID           uuid.UUID `json:"id"`
+	ItemID       uuid.UUID `json:"item_id"`
+	NameEn       string    `json:"name_en"`
+	NameNe       string    `json:"name_ne"`
+	PricePaisa   int64     `json:"price_paisa"`
+	Sort         int32     `json:"sort"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
 }
 
 type LoyaltyEntry struct {
@@ -322,6 +355,7 @@ type LoyaltyEntry struct {
 	ApprovedByUserID pgtype.UUID `json:"approved_by_user_id"`
 	Reason           string      `json:"reason"`
 	CreatedAt        time.Time   `json:"created_at"`
+	RestaurantID     uuid.UUID   `json:"restaurant_id"`
 }
 
 type LoyaltySetting struct {
@@ -334,31 +368,34 @@ type LoyaltySetting struct {
 	CreditBillsEarn     bool      `json:"credit_bills_earn"`
 	BirthdayRewardPaisa int64     `json:"birthday_reward_paisa"`
 	UpdatedAt           time.Time `json:"updated_at"`
+	RestaurantID        uuid.UUID `json:"restaurant_id"`
 }
 
 type MenuCategory struct {
-	ID     uuid.UUID `json:"id"`
-	NameEn string    `json:"name_en"`
-	NameNe string    `json:"name_ne"`
-	Sort   int32     `json:"sort"`
-	Active bool      `json:"active"`
+	ID           uuid.UUID `json:"id"`
+	NameEn       string    `json:"name_en"`
+	NameNe       string    `json:"name_ne"`
+	Sort         int32     `json:"sort"`
+	Active       bool      `json:"active"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
 }
 
 type MenuItem struct {
-	ID         uuid.UUID `json:"id"`
-	Version    int64     `json:"version"`
-	CategoryID uuid.UUID `json:"category_id"`
-	NameEn     string    `json:"name_en"`
-	NameNe     string    `json:"name_ne"`
-	PricePaisa int64     `json:"price_paisa"`
-	Color      string    `json:"color"`
-	ImageUrl   string    `json:"image_url"`
-	StationID  uuid.UUID `json:"station_id"`
-	Active     bool      `json:"active"`
-	Is86d      bool      `json:"is_86d"`
-	Sort       int32     `json:"sort"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	ID           uuid.UUID `json:"id"`
+	Version      int64     `json:"version"`
+	CategoryID   uuid.UUID `json:"category_id"`
+	NameEn       string    `json:"name_en"`
+	NameNe       string    `json:"name_ne"`
+	PricePaisa   int64     `json:"price_paisa"`
+	Color        string    `json:"color"`
+	ImageUrl     string    `json:"image_url"`
+	StationID    uuid.UUID `json:"station_id"`
+	Active       bool      `json:"active"`
+	Is86d        bool      `json:"is_86d"`
+	Sort         int32     `json:"sort"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
 }
 
 type MenuItemRecipeLine struct {
@@ -366,6 +403,7 @@ type MenuItemRecipeLine struct {
 	InventoryItemID uuid.UUID `json:"inventory_item_id"`
 	QuantityMilli   int64     `json:"quantity_milli"`
 	Sort            int32     `json:"sort"`
+	RestaurantID    uuid.UUID `json:"restaurant_id"`
 }
 
 type Modifier struct {
@@ -375,15 +413,17 @@ type Modifier struct {
 	NameNe          string    `json:"name_ne"`
 	PriceDeltaPaisa int64     `json:"price_delta_paisa"`
 	Sort            int32     `json:"sort"`
+	RestaurantID    uuid.UUID `json:"restaurant_id"`
 }
 
 type ModifierGroup struct {
-	ID        uuid.UUID `json:"id"`
-	Version   int64     `json:"version"`
-	NameEn    string    `json:"name_en"`
-	NameNe    string    `json:"name_ne"`
-	MinSelect int32     `json:"min_select"`
-	MaxSelect int32     `json:"max_select"`
+	ID           uuid.UUID `json:"id"`
+	Version      int64     `json:"version"`
+	NameEn       string    `json:"name_en"`
+	NameNe       string    `json:"name_ne"`
+	MinSelect    int32     `json:"min_select"`
+	MaxSelect    int32     `json:"max_select"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
 }
 
 type ModifierRecipeLine struct {
@@ -391,6 +431,7 @@ type ModifierRecipeLine struct {
 	InventoryItemID uuid.UUID `json:"inventory_item_id"`
 	QuantityMilli   int64     `json:"quantity_milli"`
 	Sort            int32     `json:"sort"`
+	RestaurantID    uuid.UUID `json:"restaurant_id"`
 }
 
 type Order struct {
@@ -407,6 +448,7 @@ type Order struct {
 	Label           string             `json:"label"`
 	ReservationID   pgtype.UUID        `json:"reservation_id"`
 	BillRequestedAt pgtype.Timestamptz `json:"bill_requested_at"`
+	RestaurantID    uuid.UUID          `json:"restaurant_id"`
 }
 
 type OrderItem struct {
@@ -434,6 +476,7 @@ type OrderItem struct {
 	VariantID            pgtype.UUID        `json:"variant_id"`
 	ModifierIds          []uuid.UUID        `json:"modifier_ids"`
 	Source               string             `json:"source"`
+	RestaurantID         uuid.UUID          `json:"restaurant_id"`
 }
 
 type OrderItemModifier struct {
@@ -442,6 +485,7 @@ type OrderItemModifier struct {
 	NameEn          string    `json:"name_en"`
 	NameNe          string    `json:"name_ne"`
 	PriceDeltaPaisa int64     `json:"price_delta_paisa"`
+	RestaurantID    uuid.UUID `json:"restaurant_id"`
 }
 
 type Organisation struct {
@@ -464,13 +508,15 @@ type Payment struct {
 	CustomerName           string      `json:"customer_name"`
 	BalanceAfterPaisa      int64       `json:"balance_after_paisa"`
 	CreditApprovedByUserID pgtype.UUID `json:"credit_approved_by_user_id"`
+	RestaurantID           uuid.UUID   `json:"restaurant_id"`
 }
 
 type ProcessedCommand struct {
-	CommandID uuid.UUID   `json:"command_id"`
-	UserID    pgtype.UUID `json:"user_id"`
-	Response  []byte      `json:"response"`
-	CreatedAt time.Time   `json:"created_at"`
+	CommandID    uuid.UUID   `json:"command_id"`
+	UserID       pgtype.UUID `json:"user_id"`
+	Response     []byte      `json:"response"`
+	CreatedAt    time.Time   `json:"created_at"`
+	RestaurantID uuid.UUID   `json:"restaurant_id"`
 }
 
 type Purchase struct {
@@ -495,11 +541,13 @@ type Purchase struct {
 	VoidedAt         pgtype.Timestamptz `json:"voided_at"`
 	RecordedByUserID uuid.UUID          `json:"recorded_by_user_id"`
 	At               time.Time          `json:"at"`
+	RestaurantID     uuid.UUID          `json:"restaurant_id"`
 }
 
 type PurchaseCounter struct {
-	Kind       string `json:"kind"`
-	NextNumber int32  `json:"next_number"`
+	Kind         string    `json:"kind"`
+	NextNumber   int32     `json:"next_number"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
 }
 
 type PurchaseLine struct {
@@ -522,6 +570,7 @@ type PurchaseLine struct {
 	VatPaisa        int64       `json:"vat_paisa"`
 	StockUnitCostE4 int64       `json:"stock_unit_cost_e4"`
 	ReturnedMilli   int64       `json:"returned_milli"`
+	RestaurantID    uuid.UUID   `json:"restaurant_id"`
 }
 
 type PurchaseReturn struct {
@@ -538,6 +587,7 @@ type PurchaseReturn struct {
 	ByUserID      uuid.UUID   `json:"by_user_id"`
 	At            time.Time   `json:"at"`
 	BsDate        string      `json:"bs_date"`
+	RestaurantID  uuid.UUID   `json:"restaurant_id"`
 }
 
 type PurchaseReturnLine struct {
@@ -546,16 +596,18 @@ type PurchaseReturnLine struct {
 	QuantityMilli  int64     `json:"quantity_milli"`
 	NetPaisa       int64     `json:"net_paisa"`
 	VatPaisa       int64     `json:"vat_paisa"`
+	RestaurantID   uuid.UUID `json:"restaurant_id"`
 }
 
 type PushSubscription struct {
-	ID          uuid.UUID `json:"id"`
-	UserID      uuid.UUID `json:"user_id"`
-	Endpoint    string    `json:"endpoint"`
-	P256dh      string    `json:"p256dh"`
-	Auth        string    `json:"auth"`
-	DeviceLabel string    `json:"device_label"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID           uuid.UUID `json:"id"`
+	UserID       uuid.UUID `json:"user_id"`
+	Endpoint     string    `json:"endpoint"`
+	P256dh       string    `json:"p256dh"`
+	Auth         string    `json:"auth"`
+	DeviceLabel  string    `json:"device_label"`
+	CreatedAt    time.Time `json:"created_at"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
 }
 
 type Repayment struct {
@@ -574,11 +626,13 @@ type Repayment struct {
 	VoidedAt          pgtype.Timestamptz `json:"voided_at"`
 	VoidedByUserID    pgtype.UUID        `json:"voided_by_user_id"`
 	VoidReason        string             `json:"void_reason"`
+	RestaurantID      uuid.UUID          `json:"restaurant_id"`
 }
 
 type RepaymentCounter struct {
-	ID         bool  `json:"id"`
-	NextNumber int32 `json:"next_number"`
+	ID           bool      `json:"id"`
+	NextNumber   int32     `json:"next_number"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
 }
 
 type Reservation struct {
@@ -610,6 +664,7 @@ type Reservation struct {
 	UpdatedByUserID   uuid.UUID          `json:"updated_by_user_id"`
 	UpdatedAt         time.Time          `json:"updated_at"`
 	Version           int64              `json:"version"`
+	RestaurantID      uuid.UUID          `json:"restaurant_id"`
 }
 
 type ReservationSetting struct {
@@ -622,6 +677,7 @@ type ReservationSetting struct {
 	GraceMin         int32     `json:"grace_min"`
 	ReleaseAfterMin  int32     `json:"release_after_min"`
 	UpdatedAt        time.Time `json:"updated_at"`
+	RestaurantID     uuid.UUID `json:"restaurant_id"`
 }
 
 type Restaurant struct {
@@ -692,6 +748,7 @@ type Setting struct {
 	QrOtherUrl           string    `json:"qr_other_url"`
 	GuestOrdering        bool      `json:"guest_ordering"`
 	HoldAndFire          bool      `json:"hold_and_fire"`
+	RestaurantID         uuid.UUID `json:"restaurant_id"`
 }
 
 type Shift struct {
@@ -704,6 +761,7 @@ type Shift struct {
 	Note              string             `json:"note"`
 	Status            string             `json:"status"`
 	ClosingNote       string             `json:"closing_note"`
+	RestaurantID      uuid.UUID          `json:"restaurant_id"`
 }
 
 type ShiftAdjustment struct {
@@ -717,13 +775,15 @@ type ShiftAdjustment struct {
 	CreatedByUserID pgtype.UUID `json:"created_by_user_id"`
 	CreatedAt       time.Time   `json:"created_at"`
 	RepaymentID     pgtype.UUID `json:"repayment_id"`
+	RestaurantID    uuid.UUID   `json:"restaurant_id"`
 }
 
 type Station struct {
-	ID     uuid.UUID `json:"id"`
-	NameEn string    `json:"name_en"`
-	NameNe string    `json:"name_ne"`
-	Sort   int32     `json:"sort"`
+	ID           uuid.UUID `json:"id"`
+	NameEn       string    `json:"name_en"`
+	NameNe       string    `json:"name_ne"`
+	Sort         int32     `json:"sort"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
 }
 
 type StockCount struct {
@@ -741,6 +801,7 @@ type StockCount struct {
 	DiscardedReason   string             `json:"discarded_reason"`
 	DiscardedAt       pgtype.Timestamptz `json:"discarded_at"`
 	TotalValuePaisa   pgtype.Int8        `json:"total_value_paisa"`
+	RestaurantID      uuid.UUID          `json:"restaurant_id"`
 }
 
 type StockCountLine struct {
@@ -755,6 +816,7 @@ type StockCountLine struct {
 	ExpectedMilli   pgtype.Int8        `json:"expected_milli"`
 	VarianceMilli   pgtype.Int8        `json:"variance_milli"`
 	ValuePaisa      pgtype.Int8        `json:"value_paisa"`
+	RestaurantID    uuid.UUID          `json:"restaurant_id"`
 }
 
 type StockMovement struct {
@@ -769,6 +831,7 @@ type StockMovement struct {
 	At              time.Time   `json:"at"`
 	UnitCostE4      int64       `json:"unit_cost_e4"`
 	CreatedAt       time.Time   `json:"created_at"`
+	RestaurantID    uuid.UUID   `json:"restaurant_id"`
 }
 
 type Supplier struct {
@@ -785,6 +848,7 @@ type Supplier struct {
 	CreatedByUserID     pgtype.UUID `json:"created_by_user_id"`
 	CreatedAt           time.Time   `json:"created_at"`
 	UpdatedAt           time.Time   `json:"updated_at"`
+	RestaurantID        uuid.UUID   `json:"restaurant_id"`
 }
 
 type SupplierBalance struct {
@@ -811,6 +875,7 @@ type SupplierPayment struct {
 	VoidedByUserID    pgtype.UUID        `json:"voided_by_user_id"`
 	VoidReason        string             `json:"void_reason"`
 	VoidShiftID       pgtype.UUID        `json:"void_shift_id"`
+	RestaurantID      uuid.UUID          `json:"restaurant_id"`
 }
 
 type User struct {
@@ -833,7 +898,8 @@ type User struct {
 }
 
 type VariantRecipe struct {
-	VariantID uuid.UUID `json:"variant_id"`
+	VariantID    uuid.UUID `json:"variant_id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
 }
 
 type VariantRecipeLine struct {
@@ -841,6 +907,7 @@ type VariantRecipeLine struct {
 	InventoryItemID uuid.UUID `json:"inventory_item_id"`
 	QuantityMilli   int64     `json:"quantity_milli"`
 	Sort            int32     `json:"sort"`
+	RestaurantID    uuid.UUID `json:"restaurant_id"`
 }
 
 type WasteEntry struct {
@@ -860,4 +927,5 @@ type WasteEntry struct {
 	ApprovedByUserID pgtype.UUID `json:"approved_by_user_id"`
 	At               time.Time   `json:"at"`
 	ValuePaisa       int64       `json:"value_paisa"`
+	RestaurantID     uuid.UUID   `json:"restaurant_id"`
 }

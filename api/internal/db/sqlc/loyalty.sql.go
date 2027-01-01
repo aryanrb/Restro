@@ -74,7 +74,7 @@ func (q *Queries) AlertLoyaltyRedemptions(ctx context.Context, arg AlertLoyaltyR
 
 const getLoyaltySettings = `-- name: GetLoyaltySettings :one
 
-SELECT id, enabled, stamps_per_reward, min_spend_paisa, reward_value_paisa, expiry_months, credit_bills_earn, birthday_reward_paisa, updated_at FROM loyalty_settings WHERE id
+SELECT id, enabled, stamps_per_reward, min_spend_paisa, reward_value_paisa, expiry_months, credit_bills_earn, birthday_reward_paisa, updated_at, restaurant_id FROM loyalty_settings WHERE restaurant_id = app_restaurant_id()
 `
 
 // Loyalty stamp card: settings, members (customers), the append-only ledger.
@@ -91,6 +91,7 @@ func (q *Queries) GetLoyaltySettings(ctx context.Context) (LoyaltySetting, error
 		&i.CreditBillsEarn,
 		&i.BirthdayRewardPaisa,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -99,7 +100,7 @@ const insertLoyaltyEntry = `-- name: InsertLoyaltyEntry :one
 INSERT INTO loyalty_entries (customer_id, kind, stamps, status, reward_value_paisa, invoice_id, business_date,
                              by_user_id, approved_by_user_id, reason)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, seq, customer_id, kind, stamps, status, reward_value_paisa, invoice_id, business_date, by_user_id, approved_by_user_id, reason, created_at
+RETURNING id, seq, customer_id, kind, stamps, status, reward_value_paisa, invoice_id, business_date, by_user_id, approved_by_user_id, reason, created_at, restaurant_id
 `
 
 type InsertLoyaltyEntryParams struct {
@@ -143,12 +144,13 @@ func (q *Queries) InsertLoyaltyEntry(ctx context.Context, arg InsertLoyaltyEntry
 		&i.ApprovedByUserID,
 		&i.Reason,
 		&i.CreatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const listInvoiceLoyaltyEntries = `-- name: ListInvoiceLoyaltyEntries :many
-SELECT id, seq, customer_id, kind, stamps, status, reward_value_paisa, invoice_id, business_date, by_user_id, approved_by_user_id, reason, created_at FROM loyalty_entries WHERE invoice_id = $1 AND kind <> 'REVERSE' ORDER BY seq
+SELECT id, seq, customer_id, kind, stamps, status, reward_value_paisa, invoice_id, business_date, by_user_id, approved_by_user_id, reason, created_at, restaurant_id FROM loyalty_entries WHERE invoice_id = $1 AND kind <> 'REVERSE' ORDER BY seq
 `
 
 // A bill's own entries (not reversals), for its cancellation.
@@ -175,6 +177,7 @@ func (q *Queries) ListInvoiceLoyaltyEntries(ctx context.Context, invoiceID pgtyp
 			&i.ApprovedByUserID,
 			&i.Reason,
 			&i.CreatedAt,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -187,7 +190,7 @@ func (q *Queries) ListInvoiceLoyaltyEntries(ctx context.Context, invoiceID pgtyp
 }
 
 const listLoyaltyEntries = `-- name: ListLoyaltyEntries :many
-SELECT e.id, e.seq, e.customer_id, e.kind, e.stamps, e.status, e.reward_value_paisa, e.invoice_id, e.business_date, e.by_user_id, e.approved_by_user_id, e.reason, e.created_at, COALESCE(i.display_number, '')::text AS invoice_number, COALESCE(u.name, '')::text AS by_name
+SELECT e.id, e.seq, e.customer_id, e.kind, e.stamps, e.status, e.reward_value_paisa, e.invoice_id, e.business_date, e.by_user_id, e.approved_by_user_id, e.reason, e.created_at, e.restaurant_id, COALESCE(i.display_number, '')::text AS invoice_number, COALESCE(u.name, '')::text AS by_name
 FROM loyalty_entries e
 LEFT JOIN invoices i ON i.id = e.invoice_id
 LEFT JOIN users u ON u.id = e.by_user_id
@@ -209,6 +212,7 @@ type ListLoyaltyEntriesRow struct {
 	ApprovedByUserID pgtype.UUID `json:"approved_by_user_id"`
 	Reason           string      `json:"reason"`
 	CreatedAt        time.Time   `json:"created_at"`
+	RestaurantID     uuid.UUID   `json:"restaurant_id"`
 	InvoiceNumber    string      `json:"invoice_number"`
 	ByName           string      `json:"by_name"`
 }
@@ -237,6 +241,7 @@ func (q *Queries) ListLoyaltyEntries(ctx context.Context, customerID uuid.UUID) 
 			&i.ApprovedByUserID,
 			&i.Reason,
 			&i.CreatedAt,
+			&i.RestaurantID,
 			&i.InvoiceNumber,
 			&i.ByName,
 		); err != nil {
@@ -348,7 +353,7 @@ const loyaltyCreateMember = `-- name: LoyaltyCreateMember :one
 INSERT INTO customers (name, phone, created_by_user_id, credit_account, loyalty_member, loyalty_joined_at,
                        loyalty_joined_by_user_id, loyalty_consent_at, birth_month_bs, card_token)
 VALUES ($1, $2, $3, false, true, now(), $3, now(), $4, $5)
-RETURNING id, name, phone, notes, credit_limit_paisa, active, pan, address, contact_person, created_by_user_id, created_at, updated_at, credit_account, loyalty_member, loyalty_joined_at, loyalty_joined_by_user_id, loyalty_consent_at, birth_month_bs, card_token
+RETURNING id, name, phone, notes, credit_limit_paisa, active, pan, address, contact_person, created_by_user_id, created_at, updated_at, credit_account, loyalty_member, loyalty_joined_at, loyalty_joined_by_user_id, loyalty_consent_at, birth_month_bs, card_token, restaurant_id
 `
 
 type LoyaltyCreateMemberParams struct {
@@ -389,12 +394,13 @@ func (q *Queries) LoyaltyCreateMember(ctx context.Context, arg LoyaltyCreateMemb
 		&i.LoyaltyConsentAt,
 		&i.BirthMonthBs,
 		&i.CardToken,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const loyaltyCustomerByPhone = `-- name: LoyaltyCustomerByPhone :one
-SELECT id, name, phone, notes, credit_limit_paisa, active, pan, address, contact_person, created_by_user_id, created_at, updated_at, credit_account, loyalty_member, loyalty_joined_at, loyalty_joined_by_user_id, loyalty_consent_at, birth_month_bs, card_token FROM customers WHERE phone = $1 AND phone <> ''
+SELECT id, name, phone, notes, credit_limit_paisa, active, pan, address, contact_person, created_by_user_id, created_at, updated_at, credit_account, loyalty_member, loyalty_joined_at, loyalty_joined_by_user_id, loyalty_consent_at, birth_month_bs, card_token, restaurant_id FROM customers WHERE phone = $1 AND phone <> ''
 `
 
 func (q *Queries) LoyaltyCustomerByPhone(ctx context.Context, phone string) (Customer, error) {
@@ -420,12 +426,13 @@ func (q *Queries) LoyaltyCustomerByPhone(ctx context.Context, phone string) (Cus
 		&i.LoyaltyConsentAt,
 		&i.BirthMonthBs,
 		&i.CardToken,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const loyaltyCustomerByToken = `-- name: LoyaltyCustomerByToken :one
-SELECT id, name, phone, notes, credit_limit_paisa, active, pan, address, contact_person, created_by_user_id, created_at, updated_at, credit_account, loyalty_member, loyalty_joined_at, loyalty_joined_by_user_id, loyalty_consent_at, birth_month_bs, card_token FROM customers WHERE card_token = $1 AND loyalty_member
+SELECT id, name, phone, notes, credit_limit_paisa, active, pan, address, contact_person, created_by_user_id, created_at, updated_at, credit_account, loyalty_member, loyalty_joined_at, loyalty_joined_by_user_id, loyalty_consent_at, birth_month_bs, card_token, restaurant_id FROM customers WHERE card_token = $1 AND loyalty_member
 `
 
 func (q *Queries) LoyaltyCustomerByToken(ctx context.Context, cardToken pgtype.Text) (Customer, error) {
@@ -451,6 +458,7 @@ func (q *Queries) LoyaltyCustomerByToken(ctx context.Context, cardToken pgtype.T
 		&i.LoyaltyConsentAt,
 		&i.BirthMonthBs,
 		&i.CardToken,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -460,7 +468,7 @@ UPDATE customers
 SET loyalty_member = true, loyalty_joined_at = now(), loyalty_joined_by_user_id = $2, loyalty_consent_at = now(),
     birth_month_bs = $3, card_token = $4, updated_at = now()
 WHERE id = $1
-RETURNING id, name, phone, notes, credit_limit_paisa, active, pan, address, contact_person, created_by_user_id, created_at, updated_at, credit_account, loyalty_member, loyalty_joined_at, loyalty_joined_by_user_id, loyalty_consent_at, birth_month_bs, card_token
+RETURNING id, name, phone, notes, credit_limit_paisa, active, pan, address, contact_person, created_by_user_id, created_at, updated_at, credit_account, loyalty_member, loyalty_joined_at, loyalty_joined_by_user_id, loyalty_consent_at, birth_month_bs, card_token, restaurant_id
 `
 
 type LoyaltyEnrollParams struct {
@@ -499,12 +507,13 @@ func (q *Queries) LoyaltyEnroll(ctx context.Context, arg LoyaltyEnrollParams) (C
 		&i.LoyaltyConsentAt,
 		&i.BirthMonthBs,
 		&i.CardToken,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const loyaltyGetCustomer = `-- name: LoyaltyGetCustomer :one
-SELECT id, name, phone, notes, credit_limit_paisa, active, pan, address, contact_person, created_by_user_id, created_at, updated_at, credit_account, loyalty_member, loyalty_joined_at, loyalty_joined_by_user_id, loyalty_consent_at, birth_month_bs, card_token FROM customers WHERE id = $1
+SELECT id, name, phone, notes, credit_limit_paisa, active, pan, address, contact_person, created_by_user_id, created_at, updated_at, credit_account, loyalty_member, loyalty_joined_at, loyalty_joined_by_user_id, loyalty_consent_at, birth_month_bs, card_token, restaurant_id FROM customers WHERE id = $1
 `
 
 func (q *Queries) LoyaltyGetCustomer(ctx context.Context, id uuid.UUID) (Customer, error) {
@@ -530,6 +539,7 @@ func (q *Queries) LoyaltyGetCustomer(ctx context.Context, id uuid.UUID) (Custome
 		&i.LoyaltyConsentAt,
 		&i.BirthMonthBs,
 		&i.CardToken,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -548,7 +558,7 @@ func (q *Queries) LoyaltyLeave(ctx context.Context, id uuid.UUID) error {
 }
 
 const loyaltyLockCustomer = `-- name: LoyaltyLockCustomer :one
-SELECT id, name, phone, notes, credit_limit_paisa, active, pan, address, contact_person, created_by_user_id, created_at, updated_at, credit_account, loyalty_member, loyalty_joined_at, loyalty_joined_by_user_id, loyalty_consent_at, birth_month_bs, card_token FROM customers WHERE id = $1 FOR UPDATE
+SELECT id, name, phone, notes, credit_limit_paisa, active, pan, address, contact_person, created_by_user_id, created_at, updated_at, credit_account, loyalty_member, loyalty_joined_at, loyalty_joined_by_user_id, loyalty_consent_at, birth_month_bs, card_token, restaurant_id FROM customers WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LoyaltyLockCustomer(ctx context.Context, id uuid.UUID) (Customer, error) {
@@ -574,6 +584,7 @@ func (q *Queries) LoyaltyLockCustomer(ctx context.Context, id uuid.UUID) (Custom
 		&i.LoyaltyConsentAt,
 		&i.BirthMonthBs,
 		&i.CardToken,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -782,8 +793,8 @@ const updateLoyaltySettings = `-- name: UpdateLoyaltySettings :one
 UPDATE loyalty_settings
 SET enabled = $1, stamps_per_reward = $2, min_spend_paisa = $3, reward_value_paisa = $4,
     expiry_months = $5, credit_bills_earn = $6, birthday_reward_paisa = $7, updated_at = now()
-WHERE id
-RETURNING id, enabled, stamps_per_reward, min_spend_paisa, reward_value_paisa, expiry_months, credit_bills_earn, birthday_reward_paisa, updated_at
+WHERE restaurant_id = app_restaurant_id()
+RETURNING id, enabled, stamps_per_reward, min_spend_paisa, reward_value_paisa, expiry_months, credit_bills_earn, birthday_reward_paisa, updated_at, restaurant_id
 `
 
 type UpdateLoyaltySettingsParams struct {
@@ -817,6 +828,7 @@ func (q *Queries) UpdateLoyaltySettings(ctx context.Context, arg UpdateLoyaltySe
 		&i.CreditBillsEarn,
 		&i.BirthdayRewardPaisa,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }

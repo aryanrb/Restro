@@ -10,7 +10,7 @@ import (
 )
 
 const getSettings = `-- name: GetSettings :one
-SELECT id, version, name_en, name_ne, address, phone, pan_number, vat_registered, prices_include_vat, vat_rate_bp, service_charge_enabled, service_charge_rate_bp, billing_mode, receipt_width, round_total_to_rupee, default_language, kds_yellow_minutes, kds_red_minutes, logo_url, updated_at, qr_fonepay_url, qr_other_url, guest_ordering, hold_and_fire FROM settings WHERE id = 1
+SELECT id, version, name_en, name_ne, address, phone, pan_number, vat_registered, prices_include_vat, vat_rate_bp, service_charge_enabled, service_charge_rate_bp, billing_mode, receipt_width, round_total_to_rupee, default_language, kds_yellow_minutes, kds_red_minutes, logo_url, updated_at, qr_fonepay_url, qr_other_url, guest_ordering, hold_and_fire, restaurant_id FROM settings WHERE restaurant_id = app_restaurant_id()
 `
 
 func (q *Queries) GetSettings(ctx context.Context) (Setting, error) {
@@ -41,13 +41,14 @@ func (q *Queries) GetSettings(ctx context.Context) (Setting, error) {
 		&i.QrOtherUrl,
 		&i.GuestOrdering,
 		&i.HoldAndFire,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const setSettingsLogo = `-- name: SetSettingsLogo :one
 
-UPDATE settings SET logo_url = $1, updated_at = now() WHERE id = 1 RETURNING id, version, name_en, name_ne, address, phone, pan_number, vat_registered, prices_include_vat, vat_rate_bp, service_charge_enabled, service_charge_rate_bp, billing_mode, receipt_width, round_total_to_rupee, default_language, kds_yellow_minutes, kds_red_minutes, logo_url, updated_at, qr_fonepay_url, qr_other_url, guest_ordering, hold_and_fire
+UPDATE settings SET logo_url = $1, updated_at = now() WHERE restaurant_id = app_restaurant_id() RETURNING id, version, name_en, name_ne, address, phone, pan_number, vat_registered, prices_include_vat, vat_rate_bp, service_charge_enabled, service_charge_rate_bp, billing_mode, receipt_width, round_total_to_rupee, default_language, kds_yellow_minutes, kds_red_minutes, logo_url, updated_at, qr_fonepay_url, qr_other_url, guest_ordering, hold_and_fire, restaurant_id
 `
 
 // Images are not part of the settings form, so they do not bump version.
@@ -79,12 +80,13 @@ func (q *Queries) SetSettingsLogo(ctx context.Context, logoUrl string) (Setting,
 		&i.QrOtherUrl,
 		&i.GuestOrdering,
 		&i.HoldAndFire,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const setSettingsQrFonepay = `-- name: SetSettingsQrFonepay :one
-UPDATE settings SET qr_fonepay_url = $1, updated_at = now() WHERE id = 1 RETURNING id, version, name_en, name_ne, address, phone, pan_number, vat_registered, prices_include_vat, vat_rate_bp, service_charge_enabled, service_charge_rate_bp, billing_mode, receipt_width, round_total_to_rupee, default_language, kds_yellow_minutes, kds_red_minutes, logo_url, updated_at, qr_fonepay_url, qr_other_url, guest_ordering, hold_and_fire
+UPDATE settings SET qr_fonepay_url = $1, updated_at = now() WHERE restaurant_id = app_restaurant_id() RETURNING id, version, name_en, name_ne, address, phone, pan_number, vat_registered, prices_include_vat, vat_rate_bp, service_charge_enabled, service_charge_rate_bp, billing_mode, receipt_width, round_total_to_rupee, default_language, kds_yellow_minutes, kds_red_minutes, logo_url, updated_at, qr_fonepay_url, qr_other_url, guest_ordering, hold_and_fire, restaurant_id
 `
 
 func (q *Queries) SetSettingsQrFonepay(ctx context.Context, qrFonepayUrl string) (Setting, error) {
@@ -115,12 +117,13 @@ func (q *Queries) SetSettingsQrFonepay(ctx context.Context, qrFonepayUrl string)
 		&i.QrOtherUrl,
 		&i.GuestOrdering,
 		&i.HoldAndFire,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const setSettingsQrOther = `-- name: SetSettingsQrOther :one
-UPDATE settings SET qr_other_url = $1, updated_at = now() WHERE id = 1 RETURNING id, version, name_en, name_ne, address, phone, pan_number, vat_registered, prices_include_vat, vat_rate_bp, service_charge_enabled, service_charge_rate_bp, billing_mode, receipt_width, round_total_to_rupee, default_language, kds_yellow_minutes, kds_red_minutes, logo_url, updated_at, qr_fonepay_url, qr_other_url, guest_ordering, hold_and_fire
+UPDATE settings SET qr_other_url = $1, updated_at = now() WHERE restaurant_id = app_restaurant_id() RETURNING id, version, name_en, name_ne, address, phone, pan_number, vat_registered, prices_include_vat, vat_rate_bp, service_charge_enabled, service_charge_rate_bp, billing_mode, receipt_width, round_total_to_rupee, default_language, kds_yellow_minutes, kds_red_minutes, logo_url, updated_at, qr_fonepay_url, qr_other_url, guest_ordering, hold_and_fire, restaurant_id
 `
 
 func (q *Queries) SetSettingsQrOther(ctx context.Context, qrOtherUrl string) (Setting, error) {
@@ -151,6 +154,7 @@ func (q *Queries) SetSettingsQrOther(ctx context.Context, qrOtherUrl string) (Se
 		&i.QrOtherUrl,
 		&i.GuestOrdering,
 		&i.HoldAndFire,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -163,8 +167,8 @@ UPDATE settings SET
     service_charge_enabled = $10, service_charge_rate_bp = $11,
     receipt_width = $12, round_total_to_rupee = $13, default_language = $14,
     kds_yellow_minutes = $15, kds_red_minutes = $16, guest_ordering = $17, hold_and_fire = $18, updated_at = now()
-WHERE id = 1 AND version = $1
-RETURNING id, version, name_en, name_ne, address, phone, pan_number, vat_registered, prices_include_vat, vat_rate_bp, service_charge_enabled, service_charge_rate_bp, billing_mode, receipt_width, round_total_to_rupee, default_language, kds_yellow_minutes, kds_red_minutes, logo_url, updated_at, qr_fonepay_url, qr_other_url, guest_ordering, hold_and_fire
+WHERE restaurant_id = app_restaurant_id() AND version = $1
+RETURNING id, version, name_en, name_ne, address, phone, pan_number, vat_registered, prices_include_vat, vat_rate_bp, service_charge_enabled, service_charge_rate_bp, billing_mode, receipt_width, round_total_to_rupee, default_language, kds_yellow_minutes, kds_red_minutes, logo_url, updated_at, qr_fonepay_url, qr_other_url, guest_ordering, hold_and_fire, restaurant_id
 `
 
 type UpdateSettingsParams struct {
@@ -235,6 +239,7 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 		&i.QrOtherUrl,
 		&i.GuestOrdering,
 		&i.HoldAndFire,
+		&i.RestaurantID,
 	)
 	return i, err
 }

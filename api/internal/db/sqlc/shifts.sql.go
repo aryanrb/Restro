@@ -16,7 +16,7 @@ import (
 const closeShift = `-- name: CloseShift :one
 UPDATE shifts SET status = 'CLOSED', counted_cash_paisa = $2, closing_note = $3, closed_at = now()
 WHERE id = $1 AND status = 'OPEN'
-RETURNING id, cashier_user_id, opened_at, closed_at, opening_float_paisa, counted_cash_paisa, note, status, closing_note
+RETURNING id, cashier_user_id, opened_at, closed_at, opening_float_paisa, counted_cash_paisa, note, status, closing_note, restaurant_id
 `
 
 type CloseShiftParams struct {
@@ -39,6 +39,7 @@ func (q *Queries) CloseShift(ctx context.Context, arg CloseShiftParams) (Shift, 
 		&i.Note,
 		&i.Status,
 		&i.ClosingNote,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -63,7 +64,7 @@ func (q *Queries) CountUnplacedCancelAdjustments(ctx context.Context, id uuid.UU
 }
 
 const getOpenShiftForUser = `-- name: GetOpenShiftForUser :one
-SELECT id, cashier_user_id, opened_at, closed_at, opening_float_paisa, counted_cash_paisa, note, status, closing_note FROM shifts WHERE cashier_user_id = $1 AND status = 'OPEN'
+SELECT id, cashier_user_id, opened_at, closed_at, opening_float_paisa, counted_cash_paisa, note, status, closing_note, restaurant_id FROM shifts WHERE cashier_user_id = $1 AND status = 'OPEN'
 `
 
 func (q *Queries) GetOpenShiftForUser(ctx context.Context, cashierUserID uuid.UUID) (Shift, error) {
@@ -79,12 +80,13 @@ func (q *Queries) GetOpenShiftForUser(ctx context.Context, cashierUserID uuid.UU
 		&i.Note,
 		&i.Status,
 		&i.ClosingNote,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getShift = `-- name: GetShift :one
-SELECT id, cashier_user_id, opened_at, closed_at, opening_float_paisa, counted_cash_paisa, note, status, closing_note FROM shifts WHERE id = $1
+SELECT id, cashier_user_id, opened_at, closed_at, opening_float_paisa, counted_cash_paisa, note, status, closing_note, restaurant_id FROM shifts WHERE id = $1
 `
 
 func (q *Queries) GetShift(ctx context.Context, id uuid.UUID) (Shift, error) {
@@ -100,12 +102,13 @@ func (q *Queries) GetShift(ctx context.Context, id uuid.UUID) (Shift, error) {
 		&i.Note,
 		&i.Status,
 		&i.ClosingNote,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const listOpenShifts = `-- name: ListOpenShifts :many
-SELECT id, cashier_user_id, opened_at, closed_at, opening_float_paisa, counted_cash_paisa, note, status, closing_note FROM shifts WHERE status = 'OPEN' ORDER BY opened_at
+SELECT id, cashier_user_id, opened_at, closed_at, opening_float_paisa, counted_cash_paisa, note, status, closing_note, restaurant_id FROM shifts WHERE status = 'OPEN' ORDER BY opened_at
 `
 
 func (q *Queries) ListOpenShifts(ctx context.Context) ([]Shift, error) {
@@ -127,6 +130,7 @@ func (q *Queries) ListOpenShifts(ctx context.Context) ([]Shift, error) {
 			&i.Note,
 			&i.Status,
 			&i.ClosingNote,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -321,7 +325,7 @@ func (q *Queries) ListShiftPayments(ctx context.Context, shiftID uuid.UUID) ([]L
 }
 
 const listShiftQrPayments = `-- name: ListShiftQrPayments :many
-SELECT p.id, p.invoice_id, p.method, p.amount_paisa, p.reference, p.confirmed_by_user_id, p.shift_id, p.status, p.created_at, p.customer_id, p.customer_name, p.balance_after_paisa, p.credit_approved_by_user_id, i.number AS invoice_number
+SELECT p.id, p.invoice_id, p.method, p.amount_paisa, p.reference, p.confirmed_by_user_id, p.shift_id, p.status, p.created_at, p.customer_id, p.customer_name, p.balance_after_paisa, p.credit_approved_by_user_id, p.restaurant_id, i.number AS invoice_number
 FROM payments p
 JOIN invoices i ON i.id = p.invoice_id
 WHERE p.shift_id = $1 AND p.method IN ('QR_FONEPAY', 'QR_OTHER')
@@ -342,6 +346,7 @@ type ListShiftQrPaymentsRow struct {
 	CustomerName           string      `json:"customer_name"`
 	BalanceAfterPaisa      int64       `json:"balance_after_paisa"`
 	CreditApprovedByUserID pgtype.UUID `json:"credit_approved_by_user_id"`
+	RestaurantID           uuid.UUID   `json:"restaurant_id"`
 	InvoiceNumber          int32       `json:"invoice_number"`
 }
 
@@ -369,6 +374,7 @@ func (q *Queries) ListShiftQrPayments(ctx context.Context, shiftID uuid.UUID) ([
 			&i.CustomerName,
 			&i.BalanceAfterPaisa,
 			&i.CreditApprovedByUserID,
+			&i.RestaurantID,
 			&i.InvoiceNumber,
 		); err != nil {
 			return nil, err
@@ -427,7 +433,7 @@ func (q *Queries) ListShiftRepayments(ctx context.Context, shiftID uuid.UUID) ([
 }
 
 const listShifts = `-- name: ListShifts :many
-SELECT id, cashier_user_id, opened_at, closed_at, opening_float_paisa, counted_cash_paisa, note, status, closing_note FROM shifts
+SELECT id, cashier_user_id, opened_at, closed_at, opening_float_paisa, counted_cash_paisa, note, status, closing_note, restaurant_id FROM shifts
 WHERE ($1::uuid IS NULL OR cashier_user_id = $1::uuid)
 ORDER BY opened_at DESC, id
 LIMIT $2
@@ -458,6 +464,7 @@ func (q *Queries) ListShifts(ctx context.Context, arg ListShiftsParams) ([]Shift
 			&i.Note,
 			&i.Status,
 			&i.ClosingNote,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -470,7 +477,7 @@ func (q *Queries) ListShifts(ctx context.Context, arg ListShiftsParams) ([]Shift
 }
 
 const lockOpenShiftForUser = `-- name: LockOpenShiftForUser :one
-SELECT id, cashier_user_id, opened_at, closed_at, opening_float_paisa, counted_cash_paisa, note, status, closing_note FROM shifts WHERE cashier_user_id = $1 AND status = 'OPEN' FOR SHARE
+SELECT id, cashier_user_id, opened_at, closed_at, opening_float_paisa, counted_cash_paisa, note, status, closing_note, restaurant_id FROM shifts WHERE cashier_user_id = $1 AND status = 'OPEN' FOR SHARE
 `
 
 // Reads the caller's open shift inside a billing transaction and holds a share
@@ -489,12 +496,13 @@ func (q *Queries) LockOpenShiftForUser(ctx context.Context, cashierUserID uuid.U
 		&i.Note,
 		&i.Status,
 		&i.ClosingNote,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const openShift = `-- name: OpenShift :one
-INSERT INTO shifts (cashier_user_id, opening_float_paisa, note) VALUES ($1, $2, $3) RETURNING id, cashier_user_id, opened_at, closed_at, opening_float_paisa, counted_cash_paisa, note, status, closing_note
+INSERT INTO shifts (cashier_user_id, opening_float_paisa, note) VALUES ($1, $2, $3) RETURNING id, cashier_user_id, opened_at, closed_at, opening_float_paisa, counted_cash_paisa, note, status, closing_note, restaurant_id
 `
 
 type OpenShiftParams struct {
@@ -516,6 +524,7 @@ func (q *Queries) OpenShift(ctx context.Context, arg OpenShiftParams) (Shift, er
 		&i.Note,
 		&i.Status,
 		&i.ClosingNote,
+		&i.RestaurantID,
 	)
 	return i, err
 }

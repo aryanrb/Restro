@@ -15,7 +15,7 @@ import (
 
 const allocateInvoiceNumber = `-- name: AllocateInvoiceNumber :one
 INSERT INTO invoice_counters (fiscal_year, mode, next_number) VALUES ($1, $2, 2)
-ON CONFLICT (fiscal_year, mode) DO UPDATE SET next_number = invoice_counters.next_number + 1
+ON CONFLICT (restaurant_id, fiscal_year, mode) DO UPDATE SET next_number = invoice_counters.next_number + 1
 RETURNING next_number - 1 AS number
 `
 
@@ -36,7 +36,7 @@ const cancelInvoice = `-- name: CancelInvoice :one
 UPDATE invoices
 SET status = 'CANCELLED', cancel_reason = $2, cancelled_by_user_id = $3, cancel_approved_by_user_id = $4, cancelled_at = now()
 WHERE id = $1 AND status = 'ISSUED'
-RETURNING id, fiscal_year, number, mode, bs_date, bs_year, bs_month, bs_day, ad_datetime, order_id, buyer_name, buyer_pan, subtotal_paisa, discount_paisa, service_charge_paisa, taxable_paisa, vat_paisa, rounding_paisa, total_paisa, discount_reason, discount_approved_by_user_id, status, cancel_reason, cancelled_by_user_id, cancel_approved_by_user_id, cancelled_at, print_count, created_by_user_id, created_at, display_number, seller_name_en, seller_name_ne, seller_address, seller_pan_number, seller_vat_rate_bp, seller_vat_registered, seller_logo_url, issued_by_name, place, order_client_id, loyalty_customer_id, reward_paisa, loyalty_snapshot
+RETURNING id, fiscal_year, number, mode, bs_date, bs_year, bs_month, bs_day, ad_datetime, order_id, buyer_name, buyer_pan, subtotal_paisa, discount_paisa, service_charge_paisa, taxable_paisa, vat_paisa, rounding_paisa, total_paisa, discount_reason, discount_approved_by_user_id, status, cancel_reason, cancelled_by_user_id, cancel_approved_by_user_id, cancelled_at, print_count, created_by_user_id, created_at, display_number, seller_name_en, seller_name_ne, seller_address, seller_pan_number, seller_vat_rate_bp, seller_vat_registered, seller_logo_url, issued_by_name, place, order_client_id, loyalty_customer_id, reward_paisa, loyalty_snapshot, restaurant_id
 `
 
 type CancelInvoiceParams struct {
@@ -98,6 +98,7 @@ func (q *Queries) CancelInvoice(ctx context.Context, arg CancelInvoiceParams) (I
 		&i.LoyaltyCustomerID,
 		&i.RewardPaisa,
 		&i.LoyaltySnapshot,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -135,7 +136,7 @@ INSERT INTO invoices (
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
     $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34
-) RETURNING id, fiscal_year, number, mode, bs_date, bs_year, bs_month, bs_day, ad_datetime, order_id, buyer_name, buyer_pan, subtotal_paisa, discount_paisa, service_charge_paisa, taxable_paisa, vat_paisa, rounding_paisa, total_paisa, discount_reason, discount_approved_by_user_id, status, cancel_reason, cancelled_by_user_id, cancel_approved_by_user_id, cancelled_at, print_count, created_by_user_id, created_at, display_number, seller_name_en, seller_name_ne, seller_address, seller_pan_number, seller_vat_rate_bp, seller_vat_registered, seller_logo_url, issued_by_name, place, order_client_id, loyalty_customer_id, reward_paisa, loyalty_snapshot
+) RETURNING id, fiscal_year, number, mode, bs_date, bs_year, bs_month, bs_day, ad_datetime, order_id, buyer_name, buyer_pan, subtotal_paisa, discount_paisa, service_charge_paisa, taxable_paisa, vat_paisa, rounding_paisa, total_paisa, discount_reason, discount_approved_by_user_id, status, cancel_reason, cancelled_by_user_id, cancel_approved_by_user_id, cancelled_at, print_count, created_by_user_id, created_at, display_number, seller_name_en, seller_name_ne, seller_address, seller_pan_number, seller_vat_rate_bp, seller_vat_registered, seller_logo_url, issued_by_name, place, order_client_id, loyalty_customer_id, reward_paisa, loyalty_snapshot, restaurant_id
 `
 
 type CreateInvoiceParams struct {
@@ -257,6 +258,7 @@ func (q *Queries) CreateInvoice(ctx context.Context, arg CreateInvoiceParams) (I
 		&i.LoyaltyCustomerID,
 		&i.RewardPaisa,
 		&i.LoyaltySnapshot,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -264,7 +266,7 @@ func (q *Queries) CreateInvoice(ctx context.Context, arg CreateInvoiceParams) (I
 const createInvoiceLine = `-- name: CreateInvoiceLine :one
 INSERT INTO invoice_lines (invoice_id, order_item_id, name_en, name_ne, variant_name, quantity, unit_price_paisa, modifiers_json, line_total_paisa, order_item_client_id, variant_name_ne)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-RETURNING id, invoice_id, order_item_id, name_en, name_ne, variant_name, quantity, unit_price_paisa, modifiers_json, line_total_paisa, order_item_client_id, variant_name_ne
+RETURNING id, invoice_id, order_item_id, name_en, name_ne, variant_name, quantity, unit_price_paisa, modifiers_json, line_total_paisa, order_item_client_id, variant_name_ne, restaurant_id
 `
 
 type CreateInvoiceLineParams struct {
@@ -309,6 +311,7 @@ func (q *Queries) CreateInvoiceLine(ctx context.Context, arg CreateInvoiceLinePa
 		&i.LineTotalPaisa,
 		&i.OrderItemClientID,
 		&i.VariantNameNe,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -330,7 +333,7 @@ func (q *Queries) CreateInvoicePrint(ctx context.Context, arg CreateInvoicePrint
 const createPayment = `-- name: CreatePayment :one
 INSERT INTO payments (invoice_id, method, amount_paisa, reference, confirmed_by_user_id, shift_id, status)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, invoice_id, method, amount_paisa, reference, confirmed_by_user_id, shift_id, status, created_at, customer_id, customer_name, balance_after_paisa, credit_approved_by_user_id
+RETURNING id, invoice_id, method, amount_paisa, reference, confirmed_by_user_id, shift_id, status, created_at, customer_id, customer_name, balance_after_paisa, credit_approved_by_user_id, restaurant_id
 `
 
 type CreatePaymentParams struct {
@@ -368,6 +371,7 @@ func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (P
 		&i.CustomerName,
 		&i.BalanceAfterPaisa,
 		&i.CreditApprovedByUserID,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -385,7 +389,7 @@ func (q *Queries) GetDiningTableName(ctx context.Context, id uuid.UUID) (string,
 }
 
 const getInvoice = `-- name: GetInvoice :one
-SELECT id, fiscal_year, number, mode, bs_date, bs_year, bs_month, bs_day, ad_datetime, order_id, buyer_name, buyer_pan, subtotal_paisa, discount_paisa, service_charge_paisa, taxable_paisa, vat_paisa, rounding_paisa, total_paisa, discount_reason, discount_approved_by_user_id, status, cancel_reason, cancelled_by_user_id, cancel_approved_by_user_id, cancelled_at, print_count, created_by_user_id, created_at, display_number, seller_name_en, seller_name_ne, seller_address, seller_pan_number, seller_vat_rate_bp, seller_vat_registered, seller_logo_url, issued_by_name, place, order_client_id, loyalty_customer_id, reward_paisa, loyalty_snapshot FROM invoices WHERE id = $1
+SELECT id, fiscal_year, number, mode, bs_date, bs_year, bs_month, bs_day, ad_datetime, order_id, buyer_name, buyer_pan, subtotal_paisa, discount_paisa, service_charge_paisa, taxable_paisa, vat_paisa, rounding_paisa, total_paisa, discount_reason, discount_approved_by_user_id, status, cancel_reason, cancelled_by_user_id, cancel_approved_by_user_id, cancelled_at, print_count, created_by_user_id, created_at, display_number, seller_name_en, seller_name_ne, seller_address, seller_pan_number, seller_vat_rate_bp, seller_vat_registered, seller_logo_url, issued_by_name, place, order_client_id, loyalty_customer_id, reward_paisa, loyalty_snapshot, restaurant_id FROM invoices WHERE id = $1
 `
 
 func (q *Queries) GetInvoice(ctx context.Context, id uuid.UUID) (Invoice, error) {
@@ -435,12 +439,13 @@ func (q *Queries) GetInvoice(ctx context.Context, id uuid.UUID) (Invoice, error)
 		&i.LoyaltyCustomerID,
 		&i.RewardPaisa,
 		&i.LoyaltySnapshot,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getInvoiceLines = `-- name: GetInvoiceLines :many
-SELECT id, invoice_id, order_item_id, name_en, name_ne, variant_name, quantity, unit_price_paisa, modifiers_json, line_total_paisa, order_item_client_id, variant_name_ne FROM invoice_lines WHERE invoice_id = $1 ORDER BY id
+SELECT id, invoice_id, order_item_id, name_en, name_ne, variant_name, quantity, unit_price_paisa, modifiers_json, line_total_paisa, order_item_client_id, variant_name_ne, restaurant_id FROM invoice_lines WHERE invoice_id = $1 ORDER BY id
 `
 
 func (q *Queries) GetInvoiceLines(ctx context.Context, invoiceID uuid.UUID) ([]InvoiceLine, error) {
@@ -465,6 +470,7 @@ func (q *Queries) GetInvoiceLines(ctx context.Context, invoiceID uuid.UUID) ([]I
 			&i.LineTotalPaisa,
 			&i.OrderItemClientID,
 			&i.VariantNameNe,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -522,7 +528,7 @@ func (q *Queries) ListInvoicePrints(ctx context.Context, invoiceID uuid.UUID) ([
 }
 
 const listInvoicesByAdRange = `-- name: ListInvoicesByAdRange :many
-SELECT id, fiscal_year, number, mode, bs_date, bs_year, bs_month, bs_day, ad_datetime, order_id, buyer_name, buyer_pan, subtotal_paisa, discount_paisa, service_charge_paisa, taxable_paisa, vat_paisa, rounding_paisa, total_paisa, discount_reason, discount_approved_by_user_id, status, cancel_reason, cancelled_by_user_id, cancel_approved_by_user_id, cancelled_at, print_count, created_by_user_id, created_at, display_number, seller_name_en, seller_name_ne, seller_address, seller_pan_number, seller_vat_rate_bp, seller_vat_registered, seller_logo_url, issued_by_name, place, order_client_id, loyalty_customer_id, reward_paisa, loyalty_snapshot FROM invoices
+SELECT id, fiscal_year, number, mode, bs_date, bs_year, bs_month, bs_day, ad_datetime, order_id, buyer_name, buyer_pan, subtotal_paisa, discount_paisa, service_charge_paisa, taxable_paisa, vat_paisa, rounding_paisa, total_paisa, discount_reason, discount_approved_by_user_id, status, cancel_reason, cancelled_by_user_id, cancel_approved_by_user_id, cancelled_at, print_count, created_by_user_id, created_at, display_number, seller_name_en, seller_name_ne, seller_address, seller_pan_number, seller_vat_rate_bp, seller_vat_registered, seller_logo_url, issued_by_name, place, order_client_id, loyalty_customer_id, reward_paisa, loyalty_snapshot, restaurant_id FROM invoices
 WHERE ad_datetime >= $1 AND ad_datetime < $2
 ORDER BY ad_datetime DESC, number DESC
 `
@@ -586,6 +592,7 @@ func (q *Queries) ListInvoicesByAdRange(ctx context.Context, arg ListInvoicesByA
 			&i.LoyaltyCustomerID,
 			&i.RewardPaisa,
 			&i.LoyaltySnapshot,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -598,7 +605,7 @@ func (q *Queries) ListInvoicesByAdRange(ctx context.Context, arg ListInvoicesByA
 }
 
 const listInvoicesByBsDate = `-- name: ListInvoicesByBsDate :many
-SELECT id, fiscal_year, number, mode, bs_date, bs_year, bs_month, bs_day, ad_datetime, order_id, buyer_name, buyer_pan, subtotal_paisa, discount_paisa, service_charge_paisa, taxable_paisa, vat_paisa, rounding_paisa, total_paisa, discount_reason, discount_approved_by_user_id, status, cancel_reason, cancelled_by_user_id, cancel_approved_by_user_id, cancelled_at, print_count, created_by_user_id, created_at, display_number, seller_name_en, seller_name_ne, seller_address, seller_pan_number, seller_vat_rate_bp, seller_vat_registered, seller_logo_url, issued_by_name, place, order_client_id, loyalty_customer_id, reward_paisa, loyalty_snapshot FROM invoices WHERE bs_date = $1 ORDER BY ad_datetime DESC, number DESC
+SELECT id, fiscal_year, number, mode, bs_date, bs_year, bs_month, bs_day, ad_datetime, order_id, buyer_name, buyer_pan, subtotal_paisa, discount_paisa, service_charge_paisa, taxable_paisa, vat_paisa, rounding_paisa, total_paisa, discount_reason, discount_approved_by_user_id, status, cancel_reason, cancelled_by_user_id, cancel_approved_by_user_id, cancelled_at, print_count, created_by_user_id, created_at, display_number, seller_name_en, seller_name_ne, seller_address, seller_pan_number, seller_vat_rate_bp, seller_vat_registered, seller_logo_url, issued_by_name, place, order_client_id, loyalty_customer_id, reward_paisa, loyalty_snapshot, restaurant_id FROM invoices WHERE bs_date = $1 ORDER BY ad_datetime DESC, number DESC
 `
 
 func (q *Queries) ListInvoicesByBsDate(ctx context.Context, bsDate string) ([]Invoice, error) {
@@ -654,6 +661,7 @@ func (q *Queries) ListInvoicesByBsDate(ctx context.Context, bsDate string) ([]In
 			&i.LoyaltyCustomerID,
 			&i.RewardPaisa,
 			&i.LoyaltySnapshot,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -666,7 +674,7 @@ func (q *Queries) ListInvoicesByBsDate(ctx context.Context, bsDate string) ([]In
 }
 
 const listInvoicesForOrder = `-- name: ListInvoicesForOrder :many
-SELECT id, fiscal_year, number, mode, bs_date, bs_year, bs_month, bs_day, ad_datetime, order_id, buyer_name, buyer_pan, subtotal_paisa, discount_paisa, service_charge_paisa, taxable_paisa, vat_paisa, rounding_paisa, total_paisa, discount_reason, discount_approved_by_user_id, status, cancel_reason, cancelled_by_user_id, cancel_approved_by_user_id, cancelled_at, print_count, created_by_user_id, created_at, display_number, seller_name_en, seller_name_ne, seller_address, seller_pan_number, seller_vat_rate_bp, seller_vat_registered, seller_logo_url, issued_by_name, place, order_client_id, loyalty_customer_id, reward_paisa, loyalty_snapshot FROM invoices WHERE order_id = $1 ORDER BY ad_datetime DESC, number DESC
+SELECT id, fiscal_year, number, mode, bs_date, bs_year, bs_month, bs_day, ad_datetime, order_id, buyer_name, buyer_pan, subtotal_paisa, discount_paisa, service_charge_paisa, taxable_paisa, vat_paisa, rounding_paisa, total_paisa, discount_reason, discount_approved_by_user_id, status, cancel_reason, cancelled_by_user_id, cancel_approved_by_user_id, cancelled_at, print_count, created_by_user_id, created_at, display_number, seller_name_en, seller_name_ne, seller_address, seller_pan_number, seller_vat_rate_bp, seller_vat_registered, seller_logo_url, issued_by_name, place, order_client_id, loyalty_customer_id, reward_paisa, loyalty_snapshot, restaurant_id FROM invoices WHERE order_id = $1 ORDER BY ad_datetime DESC, number DESC
 `
 
 func (q *Queries) ListInvoicesForOrder(ctx context.Context, orderID pgtype.UUID) ([]Invoice, error) {
@@ -722,6 +730,7 @@ func (q *Queries) ListInvoicesForOrder(ctx context.Context, orderID pgtype.UUID)
 			&i.LoyaltyCustomerID,
 			&i.RewardPaisa,
 			&i.LoyaltySnapshot,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -734,7 +743,7 @@ func (q *Queries) ListInvoicesForOrder(ctx context.Context, orderID pgtype.UUID)
 }
 
 const listPaymentsForInvoice = `-- name: ListPaymentsForInvoice :many
-SELECT id, invoice_id, method, amount_paisa, reference, confirmed_by_user_id, shift_id, status, created_at, customer_id, customer_name, balance_after_paisa, credit_approved_by_user_id FROM payments WHERE invoice_id = $1 ORDER BY created_at
+SELECT id, invoice_id, method, amount_paisa, reference, confirmed_by_user_id, shift_id, status, created_at, customer_id, customer_name, balance_after_paisa, credit_approved_by_user_id, restaurant_id FROM payments WHERE invoice_id = $1 ORDER BY created_at
 `
 
 func (q *Queries) ListPaymentsForInvoice(ctx context.Context, invoiceID uuid.UUID) ([]Payment, error) {
@@ -760,6 +769,7 @@ func (q *Queries) ListPaymentsForInvoice(ctx context.Context, invoiceID uuid.UUI
 			&i.CustomerName,
 			&i.BalanceAfterPaisa,
 			&i.CreditApprovedByUserID,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -772,7 +782,7 @@ func (q *Queries) ListPaymentsForInvoice(ctx context.Context, invoiceID uuid.UUI
 }
 
 const listUnbilledOrderItems = `-- name: ListUnbilledOrderItems :many
-SELECT id, order_id, client_id, menu_item_id, name_en, name_ne, variant_name_en, variant_name_ne, has_variant, unit_price_paisa, quantity, note, station_id, status, void_reason, voided_by_user_id, void_approved_by_user_id, created_at, invoice_id, sent_at, added_by_user_id, variant_id, modifier_ids, source FROM order_items WHERE order_id = $1 AND invoice_id IS NULL AND status <> 'VOIDED' ORDER BY created_at
+SELECT id, order_id, client_id, menu_item_id, name_en, name_ne, variant_name_en, variant_name_ne, has_variant, unit_price_paisa, quantity, note, station_id, status, void_reason, voided_by_user_id, void_approved_by_user_id, created_at, invoice_id, sent_at, added_by_user_id, variant_id, modifier_ids, source, restaurant_id FROM order_items WHERE order_id = $1 AND invoice_id IS NULL AND status <> 'VOIDED' ORDER BY created_at
 `
 
 func (q *Queries) ListUnbilledOrderItems(ctx context.Context, orderID uuid.UUID) ([]OrderItem, error) {
@@ -809,6 +819,7 @@ func (q *Queries) ListUnbilledOrderItems(ctx context.Context, orderID uuid.UUID)
 			&i.VariantID,
 			&i.ModifierIds,
 			&i.Source,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -821,7 +832,7 @@ func (q *Queries) ListUnbilledOrderItems(ctx context.Context, orderID uuid.UUID)
 }
 
 const lockOrderByClientIDForBilling = `-- name: LockOrderByClientIDForBilling :one
-SELECT id, client_id, type, table_id, waiter_user_id, status, guest_count, version, created_at, updated_at, label, reservation_id, bill_requested_at FROM orders WHERE client_id = $1 FOR UPDATE
+SELECT id, client_id, type, table_id, waiter_user_id, status, guest_count, version, created_at, updated_at, label, reservation_id, bill_requested_at, restaurant_id FROM orders WHERE client_id = $1 FOR UPDATE
 `
 
 // Locks the order row for the billing transaction so concurrent bills (different
@@ -844,6 +855,7 @@ func (q *Queries) LockOrderByClientIDForBilling(ctx context.Context, clientID uu
 		&i.Label,
 		&i.ReservationID,
 		&i.BillRequestedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }

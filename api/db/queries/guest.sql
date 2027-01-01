@@ -24,7 +24,7 @@ UPDATE dining_tables SET guest_code = @guest_code WHERE id = @id RETURNING *;
 
 -- name: SetSettingsGuestOrdering :one
 UPDATE settings SET guest_ordering = @guest_ordering, version = version + 1, updated_at = now()
-WHERE id = 1 RETURNING *;
+WHERE restaurant_id = app_restaurant_id() RETURNING *;
 
 -- name: CreateGuestRequest :one
 INSERT INTO guest_requests (table_id, kind, request_id, lines)

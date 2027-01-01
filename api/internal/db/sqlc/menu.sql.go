@@ -34,7 +34,7 @@ func (q *Queries) CountItemsUsingModifierGroup(ctx context.Context, groupID uuid
 }
 
 const createCategory = `-- name: CreateCategory :one
-INSERT INTO menu_categories (name_en, name_ne, active, sort) VALUES ($1, $2, $3, $4) RETURNING id, name_en, name_ne, sort, active
+INSERT INTO menu_categories (name_en, name_ne, active, sort) VALUES ($1, $2, $3, $4) RETURNING id, name_en, name_ne, sort, active, restaurant_id
 `
 
 type CreateCategoryParams struct {
@@ -58,6 +58,7 @@ func (q *Queries) CreateCategory(ctx context.Context, arg CreateCategoryParams) 
 		&i.NameNe,
 		&i.Sort,
 		&i.Active,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -65,7 +66,7 @@ func (q *Queries) CreateCategory(ctx context.Context, arg CreateCategoryParams) 
 const createItem = `-- name: CreateItem :one
 INSERT INTO menu_items (category_id, name_en, name_ne, price_paisa, color, station_id, active, sort)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, version, category_id, name_en, name_ne, price_paisa, color, image_url, station_id, active, is_86d, sort, created_at, updated_at
+RETURNING id, version, category_id, name_en, name_ne, price_paisa, color, image_url, station_id, active, is_86d, sort, created_at, updated_at, restaurant_id
 `
 
 type CreateItemParams struct {
@@ -106,6 +107,7 @@ func (q *Queries) CreateItem(ctx context.Context, arg CreateItemParams) (MenuIte
 		&i.Sort,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -125,7 +127,7 @@ func (q *Queries) CreateItemModifierLink(ctx context.Context, arg CreateItemModi
 }
 
 const createModifier = `-- name: CreateModifier :one
-INSERT INTO modifiers (group_id, name_en, name_ne, price_delta_paisa, sort) VALUES ($1, $2, $3, $4, $5) RETURNING id, group_id, name_en, name_ne, price_delta_paisa, sort
+INSERT INTO modifiers (group_id, name_en, name_ne, price_delta_paisa, sort) VALUES ($1, $2, $3, $4, $5) RETURNING id, group_id, name_en, name_ne, price_delta_paisa, sort, restaurant_id
 `
 
 type CreateModifierParams struct {
@@ -152,12 +154,13 @@ func (q *Queries) CreateModifier(ctx context.Context, arg CreateModifierParams) 
 		&i.NameNe,
 		&i.PriceDeltaPaisa,
 		&i.Sort,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const createModifierGroup = `-- name: CreateModifierGroup :one
-INSERT INTO modifier_groups (name_en, name_ne, min_select, max_select) VALUES ($1, $2, $3, $4) RETURNING id, version, name_en, name_ne, min_select, max_select
+INSERT INTO modifier_groups (name_en, name_ne, min_select, max_select) VALUES ($1, $2, $3, $4) RETURNING id, version, name_en, name_ne, min_select, max_select, restaurant_id
 `
 
 type CreateModifierGroupParams struct {
@@ -182,12 +185,13 @@ func (q *Queries) CreateModifierGroup(ctx context.Context, arg CreateModifierGro
 		&i.NameNe,
 		&i.MinSelect,
 		&i.MaxSelect,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const createVariant = `-- name: CreateVariant :one
-INSERT INTO item_variants (item_id, name_en, name_ne, price_paisa, sort) VALUES ($1, $2, $3, $4, $5) RETURNING id, item_id, name_en, name_ne, price_paisa, sort
+INSERT INTO item_variants (item_id, name_en, name_ne, price_paisa, sort) VALUES ($1, $2, $3, $4, $5) RETURNING id, item_id, name_en, name_ne, price_paisa, sort, restaurant_id
 `
 
 type CreateVariantParams struct {
@@ -214,6 +218,7 @@ func (q *Queries) CreateVariant(ctx context.Context, arg CreateVariantParams) (I
 		&i.NameNe,
 		&i.PricePaisa,
 		&i.Sort,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -294,7 +299,7 @@ func (q *Queries) DeleteModifierGroup(ctx context.Context, id uuid.UUID) error {
 }
 
 const getCategory = `-- name: GetCategory :one
-SELECT id, name_en, name_ne, sort, active FROM menu_categories WHERE id = $1
+SELECT id, name_en, name_ne, sort, active, restaurant_id FROM menu_categories WHERE id = $1
 `
 
 func (q *Queries) GetCategory(ctx context.Context, id uuid.UUID) (MenuCategory, error) {
@@ -306,12 +311,13 @@ func (q *Queries) GetCategory(ctx context.Context, id uuid.UUID) (MenuCategory, 
 		&i.NameNe,
 		&i.Sort,
 		&i.Active,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getItem = `-- name: GetItem :one
-SELECT id, version, category_id, name_en, name_ne, price_paisa, color, image_url, station_id, active, is_86d, sort, created_at, updated_at FROM menu_items WHERE id = $1
+SELECT id, version, category_id, name_en, name_ne, price_paisa, color, image_url, station_id, active, is_86d, sort, created_at, updated_at, restaurant_id FROM menu_items WHERE id = $1
 `
 
 func (q *Queries) GetItem(ctx context.Context, id uuid.UUID) (MenuItem, error) {
@@ -332,12 +338,13 @@ func (q *Queries) GetItem(ctx context.Context, id uuid.UUID) (MenuItem, error) {
 		&i.Sort,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getModifierByID = `-- name: GetModifierByID :one
-SELECT id, group_id, name_en, name_ne, price_delta_paisa, sort FROM modifiers WHERE id = $1
+SELECT id, group_id, name_en, name_ne, price_delta_paisa, sort, restaurant_id FROM modifiers WHERE id = $1
 `
 
 func (q *Queries) GetModifierByID(ctx context.Context, id uuid.UUID) (Modifier, error) {
@@ -350,12 +357,13 @@ func (q *Queries) GetModifierByID(ctx context.Context, id uuid.UUID) (Modifier, 
 		&i.NameNe,
 		&i.PriceDeltaPaisa,
 		&i.Sort,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getModifierGroup = `-- name: GetModifierGroup :one
-SELECT id, version, name_en, name_ne, min_select, max_select FROM modifier_groups WHERE id = $1
+SELECT id, version, name_en, name_ne, min_select, max_select, restaurant_id FROM modifier_groups WHERE id = $1
 `
 
 func (q *Queries) GetModifierGroup(ctx context.Context, id uuid.UUID) (ModifierGroup, error) {
@@ -368,12 +376,13 @@ func (q *Queries) GetModifierGroup(ctx context.Context, id uuid.UUID) (ModifierG
 		&i.NameNe,
 		&i.MinSelect,
 		&i.MaxSelect,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getVariant = `-- name: GetVariant :one
-SELECT id, item_id, name_en, name_ne, price_paisa, sort FROM item_variants WHERE id = $1
+SELECT id, item_id, name_en, name_ne, price_paisa, sort, restaurant_id FROM item_variants WHERE id = $1
 `
 
 func (q *Queries) GetVariant(ctx context.Context, id uuid.UUID) (ItemVariant, error) {
@@ -386,13 +395,14 @@ func (q *Queries) GetVariant(ctx context.Context, id uuid.UUID) (ItemVariant, er
 		&i.NameNe,
 		&i.PricePaisa,
 		&i.Sort,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const listCategories = `-- name: ListCategories :many
 
-SELECT id, name_en, name_ne, sort, active FROM menu_categories ORDER BY sort, name_en
+SELECT id, name_en, name_ne, sort, active, restaurant_id FROM menu_categories ORDER BY sort, name_en
 `
 
 // Categories ---------------------------------------------------------------
@@ -411,6 +421,7 @@ func (q *Queries) ListCategories(ctx context.Context) ([]MenuCategory, error) {
 			&i.NameNe,
 			&i.Sort,
 			&i.Active,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -423,7 +434,7 @@ func (q *Queries) ListCategories(ctx context.Context) ([]MenuCategory, error) {
 }
 
 const listItemModifierGroups = `-- name: ListItemModifierGroups :many
-SELECT item_id, group_id FROM item_modifier_groups
+SELECT item_id, group_id, restaurant_id FROM item_modifier_groups
 `
 
 func (q *Queries) ListItemModifierGroups(ctx context.Context) ([]ItemModifierGroup, error) {
@@ -435,7 +446,7 @@ func (q *Queries) ListItemModifierGroups(ctx context.Context) ([]ItemModifierGro
 	items := []ItemModifierGroup{}
 	for rows.Next() {
 		var i ItemModifierGroup
-		if err := rows.Scan(&i.ItemID, &i.GroupID); err != nil {
+		if err := rows.Scan(&i.ItemID, &i.GroupID, &i.RestaurantID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -448,7 +459,7 @@ func (q *Queries) ListItemModifierGroups(ctx context.Context) ([]ItemModifierGro
 
 const listItems = `-- name: ListItems :many
 
-SELECT id, version, category_id, name_en, name_ne, price_paisa, color, image_url, station_id, active, is_86d, sort, created_at, updated_at FROM menu_items ORDER BY sort, name_en
+SELECT id, version, category_id, name_en, name_ne, price_paisa, color, image_url, station_id, active, is_86d, sort, created_at, updated_at, restaurant_id FROM menu_items ORDER BY sort, name_en
 `
 
 // Items --------------------------------------------------------------------
@@ -476,6 +487,7 @@ func (q *Queries) ListItems(ctx context.Context) ([]MenuItem, error) {
 			&i.Sort,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -488,7 +500,7 @@ func (q *Queries) ListItems(ctx context.Context) ([]MenuItem, error) {
 }
 
 const listItemsInCategory = `-- name: ListItemsInCategory :many
-SELECT id, version, category_id, name_en, name_ne, price_paisa, color, image_url, station_id, active, is_86d, sort, created_at, updated_at FROM menu_items WHERE category_id = $1 ORDER BY sort, name_en
+SELECT id, version, category_id, name_en, name_ne, price_paisa, color, image_url, station_id, active, is_86d, sort, created_at, updated_at, restaurant_id FROM menu_items WHERE category_id = $1 ORDER BY sort, name_en
 `
 
 func (q *Queries) ListItemsInCategory(ctx context.Context, categoryID uuid.UUID) ([]MenuItem, error) {
@@ -515,6 +527,7 @@ func (q *Queries) ListItemsInCategory(ctx context.Context, categoryID uuid.UUID)
 			&i.Sort,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -528,7 +541,7 @@ func (q *Queries) ListItemsInCategory(ctx context.Context, categoryID uuid.UUID)
 
 const listModifierGroups = `-- name: ListModifierGroups :many
 
-SELECT id, version, name_en, name_ne, min_select, max_select FROM modifier_groups ORDER BY name_en
+SELECT id, version, name_en, name_ne, min_select, max_select, restaurant_id FROM modifier_groups ORDER BY name_en
 `
 
 // Modifier groups ----------------------------------------------------------
@@ -548,6 +561,7 @@ func (q *Queries) ListModifierGroups(ctx context.Context) ([]ModifierGroup, erro
 			&i.NameNe,
 			&i.MinSelect,
 			&i.MaxSelect,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -560,7 +574,7 @@ func (q *Queries) ListModifierGroups(ctx context.Context) ([]ModifierGroup, erro
 }
 
 const listModifierGroupsForItem = `-- name: ListModifierGroupsForItem :many
-SELECT g.id, g.version, g.name_en, g.name_ne, g.min_select, g.max_select FROM modifier_groups g
+SELECT g.id, g.version, g.name_en, g.name_ne, g.min_select, g.max_select, g.restaurant_id FROM modifier_groups g
 JOIN item_modifier_groups l ON l.group_id = g.id
 WHERE l.item_id = $1
 ORDER BY g.name_en
@@ -582,6 +596,7 @@ func (q *Queries) ListModifierGroupsForItem(ctx context.Context, itemID uuid.UUI
 			&i.NameNe,
 			&i.MinSelect,
 			&i.MaxSelect,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -594,7 +609,7 @@ func (q *Queries) ListModifierGroupsForItem(ctx context.Context, itemID uuid.UUI
 }
 
 const listModifiers = `-- name: ListModifiers :many
-SELECT id, group_id, name_en, name_ne, price_delta_paisa, sort FROM modifiers ORDER BY group_id, sort
+SELECT id, group_id, name_en, name_ne, price_delta_paisa, sort, restaurant_id FROM modifiers ORDER BY group_id, sort
 `
 
 func (q *Queries) ListModifiers(ctx context.Context) ([]Modifier, error) {
@@ -613,6 +628,7 @@ func (q *Queries) ListModifiers(ctx context.Context) ([]Modifier, error) {
 			&i.NameNe,
 			&i.PriceDeltaPaisa,
 			&i.Sort,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -626,7 +642,7 @@ func (q *Queries) ListModifiers(ctx context.Context) ([]Modifier, error) {
 
 const listVariants = `-- name: ListVariants :many
 
-SELECT id, item_id, name_en, name_ne, price_paisa, sort FROM item_variants ORDER BY item_id, sort
+SELECT id, item_id, name_en, name_ne, price_paisa, sort, restaurant_id FROM item_variants ORDER BY item_id, sort
 `
 
 // Variants -----------------------------------------------------------------
@@ -646,6 +662,7 @@ func (q *Queries) ListVariants(ctx context.Context) ([]ItemVariant, error) {
 			&i.NameNe,
 			&i.PricePaisa,
 			&i.Sort,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -658,7 +675,7 @@ func (q *Queries) ListVariants(ctx context.Context) ([]ItemVariant, error) {
 }
 
 const listVariantsForItem = `-- name: ListVariantsForItem :many
-SELECT id, item_id, name_en, name_ne, price_paisa, sort FROM item_variants WHERE item_id = $1 ORDER BY sort
+SELECT id, item_id, name_en, name_ne, price_paisa, sort, restaurant_id FROM item_variants WHERE item_id = $1 ORDER BY sort
 `
 
 func (q *Queries) ListVariantsForItem(ctx context.Context, itemID uuid.UUID) ([]ItemVariant, error) {
@@ -677,6 +694,7 @@ func (q *Queries) ListVariantsForItem(ctx context.Context, itemID uuid.UUID) ([]
 			&i.NameNe,
 			&i.PricePaisa,
 			&i.Sort,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -725,7 +743,7 @@ func (q *Queries) Set86(ctx context.Context, arg Set86Params) error {
 }
 
 const setItemImage = `-- name: SetItemImage :one
-UPDATE menu_items SET version = version + 1, image_url = $2, updated_at = now() WHERE id = $1 RETURNING id, version, category_id, name_en, name_ne, price_paisa, color, image_url, station_id, active, is_86d, sort, created_at, updated_at
+UPDATE menu_items SET version = version + 1, image_url = $2, updated_at = now() WHERE id = $1 RETURNING id, version, category_id, name_en, name_ne, price_paisa, color, image_url, station_id, active, is_86d, sort, created_at, updated_at, restaurant_id
 `
 
 type SetItemImageParams struct {
@@ -751,12 +769,13 @@ func (q *Queries) SetItemImage(ctx context.Context, arg SetItemImageParams) (Men
 		&i.Sort,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const updateCategory = `-- name: UpdateCategory :one
-UPDATE menu_categories SET name_en = $2, name_ne = $3, active = $4 WHERE id = $1 RETURNING id, name_en, name_ne, sort, active
+UPDATE menu_categories SET name_en = $2, name_ne = $3, active = $4 WHERE id = $1 RETURNING id, name_en, name_ne, sort, active, restaurant_id
 `
 
 type UpdateCategoryParams struct {
@@ -780,6 +799,7 @@ func (q *Queries) UpdateCategory(ctx context.Context, arg UpdateCategoryParams) 
 		&i.NameNe,
 		&i.Sort,
 		&i.Active,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -803,7 +823,7 @@ UPDATE menu_items SET
     version = version + 1, category_id = $3, name_en = $4, name_ne = $5,
     price_paisa = $6, color = $7, station_id = $8, active = $9, sort = $10, updated_at = now()
 WHERE id = $1 AND version = $2
-RETURNING id, version, category_id, name_en, name_ne, price_paisa, color, image_url, station_id, active, is_86d, sort, created_at, updated_at
+RETURNING id, version, category_id, name_en, name_ne, price_paisa, color, image_url, station_id, active, is_86d, sort, created_at, updated_at, restaurant_id
 `
 
 type UpdateItemParams struct {
@@ -848,6 +868,7 @@ func (q *Queries) UpdateItem(ctx context.Context, arg UpdateItemParams) (MenuIte
 		&i.Sort,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -869,7 +890,7 @@ func (q *Queries) UpdateItemSort(ctx context.Context, arg UpdateItemSortParams) 
 const updateModifier = `-- name: UpdateModifier :one
 UPDATE modifiers SET name_en = $3, name_ne = $4, price_delta_paisa = $5, sort = $6
 WHERE id = $1 AND group_id = $2
-RETURNING id, group_id, name_en, name_ne, price_delta_paisa, sort
+RETURNING id, group_id, name_en, name_ne, price_delta_paisa, sort, restaurant_id
 `
 
 type UpdateModifierParams struct {
@@ -898,6 +919,7 @@ func (q *Queries) UpdateModifier(ctx context.Context, arg UpdateModifierParams) 
 		&i.NameNe,
 		&i.PriceDeltaPaisa,
 		&i.Sort,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -905,7 +927,7 @@ func (q *Queries) UpdateModifier(ctx context.Context, arg UpdateModifierParams) 
 const updateModifierGroup = `-- name: UpdateModifierGroup :one
 UPDATE modifier_groups SET version = version + 1, name_en = $3, name_ne = $4, min_select = $5, max_select = $6
 WHERE id = $1 AND version = $2
-RETURNING id, version, name_en, name_ne, min_select, max_select
+RETURNING id, version, name_en, name_ne, min_select, max_select, restaurant_id
 `
 
 type UpdateModifierGroupParams struct {
@@ -934,6 +956,7 @@ func (q *Queries) UpdateModifierGroup(ctx context.Context, arg UpdateModifierGro
 		&i.NameNe,
 		&i.MinSelect,
 		&i.MaxSelect,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -941,7 +964,7 @@ func (q *Queries) UpdateModifierGroup(ctx context.Context, arg UpdateModifierGro
 const updateVariant = `-- name: UpdateVariant :one
 UPDATE item_variants SET name_en = $3, name_ne = $4, price_paisa = $5, sort = $6
 WHERE id = $1 AND item_id = $2
-RETURNING id, item_id, name_en, name_ne, price_paisa, sort
+RETURNING id, item_id, name_en, name_ne, price_paisa, sort, restaurant_id
 `
 
 type UpdateVariantParams struct {
@@ -970,6 +993,7 @@ func (q *Queries) UpdateVariant(ctx context.Context, arg UpdateVariantParams) (I
 		&i.NameNe,
 		&i.PricePaisa,
 		&i.Sort,
+		&i.RestaurantID,
 	)
 	return i, err
 }

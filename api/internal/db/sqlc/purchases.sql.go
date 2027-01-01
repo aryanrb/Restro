@@ -56,7 +56,7 @@ func (q *Queries) AlertTillPaidOutsInShift(ctx context.Context, arg AlertTillPai
 
 const allocatePurchaseCounter = `-- name: AllocatePurchaseCounter :one
 
-UPDATE purchase_counters SET next_number = next_number + 1 WHERE kind = $1 RETURNING (next_number - 1)::int
+UPDATE purchase_counters SET next_number = next_number + 1 WHERE kind = $1 AND restaurant_id = app_restaurant_id() RETURNING (next_number - 1)::int
 `
 
 // Counters -----------------------------------------------------------------------
@@ -82,7 +82,7 @@ const createSupplier = `-- name: CreateSupplier :one
 
 INSERT INTO suppliers (name, phone, address, pan, vat_registered, contact_person, notes, opening_balance_paisa, created_by_user_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-RETURNING id, name, phone, address, pan, vat_registered, contact_person, notes, active, opening_balance_paisa, created_by_user_id, created_at, updated_at
+RETURNING id, name, phone, address, pan, vat_registered, contact_person, notes, active, opening_balance_paisa, created_by_user_id, created_at, updated_at, restaurant_id
 `
 
 type CreateSupplierParams struct {
@@ -125,12 +125,13 @@ func (q *Queries) CreateSupplier(ctx context.Context, arg CreateSupplierParams) 
 		&i.CreatedByUserID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getPurchaseRow = `-- name: GetPurchaseRow :one
-SELECT p.id, p.number, p.supplier_id, p.supplier_name, p.supplier_pan, p.supplier_bill_no, p.bill_date, p.bill_date_bs, p.fiscal_year, p.is_vat_bill, p.discount_paisa, p.taxable_paisa, p.exempt_paisa, p.vat_paisa, p.total_paisa, p.status, p.void_reason, p.voided_by_user_id, p.voided_at, p.recorded_by_user_id, p.at, COALESCE(u.name, '')::text AS recorded_by_name
+SELECT p.id, p.number, p.supplier_id, p.supplier_name, p.supplier_pan, p.supplier_bill_no, p.bill_date, p.bill_date_bs, p.fiscal_year, p.is_vat_bill, p.discount_paisa, p.taxable_paisa, p.exempt_paisa, p.vat_paisa, p.total_paisa, p.status, p.void_reason, p.voided_by_user_id, p.voided_at, p.recorded_by_user_id, p.at, p.restaurant_id, COALESCE(u.name, '')::text AS recorded_by_name
 FROM purchases p LEFT JOIN users u ON u.id = p.recorded_by_user_id
 WHERE p.id = $1
 `
@@ -157,6 +158,7 @@ type GetPurchaseRowRow struct {
 	VoidedAt         pgtype.Timestamptz `json:"voided_at"`
 	RecordedByUserID uuid.UUID          `json:"recorded_by_user_id"`
 	At               time.Time          `json:"at"`
+	RestaurantID     uuid.UUID          `json:"restaurant_id"`
 	RecordedByName   string             `json:"recorded_by_name"`
 }
 
@@ -185,13 +187,14 @@ func (q *Queries) GetPurchaseRow(ctx context.Context, id uuid.UUID) (GetPurchase
 		&i.VoidedAt,
 		&i.RecordedByUserID,
 		&i.At,
+		&i.RestaurantID,
 		&i.RecordedByName,
 	)
 	return i, err
 }
 
 const getSupplier = `-- name: GetSupplier :one
-SELECT id, name, phone, address, pan, vat_registered, contact_person, notes, active, opening_balance_paisa, created_by_user_id, created_at, updated_at FROM suppliers WHERE id = $1
+SELECT id, name, phone, address, pan, vat_registered, contact_person, notes, active, opening_balance_paisa, created_by_user_id, created_at, updated_at, restaurant_id FROM suppliers WHERE id = $1
 `
 
 func (q *Queries) GetSupplier(ctx context.Context, id uuid.UUID) (Supplier, error) {
@@ -211,12 +214,13 @@ func (q *Queries) GetSupplier(ctx context.Context, id uuid.UUID) (Supplier, erro
 		&i.CreatedByUserID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getSupplierPaymentRow = `-- name: GetSupplierPaymentRow :one
-SELECT sp.id, sp.number, sp.supplier_id, sp.supplier_name, sp.amount_paisa, sp.method, sp.reference, sp.note, sp.shift_id, sp.paid_by_user_id, sp.approver_user_id, sp.at, sp.bs_date, sp.balance_after_paisa, sp.voided_at, sp.voided_by_user_id, sp.void_reason, sp.void_shift_id, COALESCE(pu.name, '')::text AS paid_by_name, COALESCE(au.name, '')::text AS approver_name
+SELECT sp.id, sp.number, sp.supplier_id, sp.supplier_name, sp.amount_paisa, sp.method, sp.reference, sp.note, sp.shift_id, sp.paid_by_user_id, sp.approver_user_id, sp.at, sp.bs_date, sp.balance_after_paisa, sp.voided_at, sp.voided_by_user_id, sp.void_reason, sp.void_shift_id, sp.restaurant_id, COALESCE(pu.name, '')::text AS paid_by_name, COALESCE(au.name, '')::text AS approver_name
 FROM supplier_payments sp
 LEFT JOIN users pu ON pu.id = sp.paid_by_user_id
 LEFT JOIN users au ON au.id = sp.approver_user_id
@@ -242,6 +246,7 @@ type GetSupplierPaymentRowRow struct {
 	VoidedByUserID    pgtype.UUID        `json:"voided_by_user_id"`
 	VoidReason        string             `json:"void_reason"`
 	VoidShiftID       pgtype.UUID        `json:"void_shift_id"`
+	RestaurantID      uuid.UUID          `json:"restaurant_id"`
 	PaidByName        string             `json:"paid_by_name"`
 	ApproverName      string             `json:"approver_name"`
 }
@@ -268,6 +273,7 @@ func (q *Queries) GetSupplierPaymentRow(ctx context.Context, id uuid.UUID) (GetS
 		&i.VoidedByUserID,
 		&i.VoidReason,
 		&i.VoidShiftID,
+		&i.RestaurantID,
 		&i.PaidByName,
 		&i.ApproverName,
 	)
@@ -275,7 +281,7 @@ func (q *Queries) GetSupplierPaymentRow(ctx context.Context, id uuid.UUID) (GetS
 }
 
 const getSupplierWithBalance = `-- name: GetSupplierWithBalance :one
-SELECT s.id, s.name, s.phone, s.address, s.pan, s.vat_registered, s.contact_person, s.notes, s.active, s.opening_balance_paisa, s.created_by_user_id, s.created_at, s.updated_at, b.balance_paisa
+SELECT s.id, s.name, s.phone, s.address, s.pan, s.vat_registered, s.contact_person, s.notes, s.active, s.opening_balance_paisa, s.created_by_user_id, s.created_at, s.updated_at, s.restaurant_id, b.balance_paisa
 FROM suppliers s JOIN supplier_balances b ON b.supplier_id = s.id
 WHERE s.id = $1
 `
@@ -294,6 +300,7 @@ type GetSupplierWithBalanceRow struct {
 	CreatedByUserID     pgtype.UUID `json:"created_by_user_id"`
 	CreatedAt           time.Time   `json:"created_at"`
 	UpdatedAt           time.Time   `json:"updated_at"`
+	RestaurantID        uuid.UUID   `json:"restaurant_id"`
 	BalancePaisa        int64       `json:"balance_paisa"`
 }
 
@@ -314,6 +321,7 @@ func (q *Queries) GetSupplierWithBalance(ctx context.Context, id uuid.UUID) (Get
 		&i.CreatedByUserID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 		&i.BalancePaisa,
 	)
 	return i, err
@@ -323,7 +331,7 @@ const insertPurchase = `-- name: InsertPurchase :one
 INSERT INTO purchases (number, supplier_id, supplier_name, supplier_pan, supplier_bill_no, bill_date, bill_date_bs, fiscal_year,
     is_vat_bill, discount_paisa, taxable_paisa, exempt_paisa, vat_paisa, total_paisa, recorded_by_user_id, at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-RETURNING id, number, supplier_id, supplier_name, supplier_pan, supplier_bill_no, bill_date, bill_date_bs, fiscal_year, is_vat_bill, discount_paisa, taxable_paisa, exempt_paisa, vat_paisa, total_paisa, status, void_reason, voided_by_user_id, voided_at, recorded_by_user_id, at
+RETURNING id, number, supplier_id, supplier_name, supplier_pan, supplier_bill_no, bill_date, bill_date_bs, fiscal_year, is_vat_bill, discount_paisa, taxable_paisa, exempt_paisa, vat_paisa, total_paisa, status, void_reason, voided_by_user_id, voided_at, recorded_by_user_id, at, restaurant_id
 `
 
 type InsertPurchaseParams struct {
@@ -387,6 +395,7 @@ func (q *Queries) InsertPurchase(ctx context.Context, arg InsertPurchaseParams) 
 		&i.VoidedAt,
 		&i.RecordedByUserID,
 		&i.At,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -395,7 +404,7 @@ const insertPurchaseLine = `-- name: InsertPurchaseLine :one
 INSERT INTO purchase_lines (purchase_id, sort, inventory_item_id, name_en, name_ne, stock_unit, quantity_milli, unit_key,
     unit_label_en, unit_label_ne, factor_milli, unit_cost_paisa, vat_applies, amount_paisa, discount_paisa, vat_paisa, stock_unit_cost_e4)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-RETURNING id, purchase_id, sort, inventory_item_id, name_en, name_ne, stock_unit, quantity_milli, unit_key, unit_label_en, unit_label_ne, factor_milli, unit_cost_paisa, vat_applies, amount_paisa, discount_paisa, vat_paisa, stock_unit_cost_e4, returned_milli
+RETURNING id, purchase_id, sort, inventory_item_id, name_en, name_ne, stock_unit, quantity_milli, unit_key, unit_label_en, unit_label_ne, factor_milli, unit_cost_paisa, vat_applies, amount_paisa, discount_paisa, vat_paisa, stock_unit_cost_e4, returned_milli, restaurant_id
 `
 
 type InsertPurchaseLineParams struct {
@@ -459,6 +468,7 @@ func (q *Queries) InsertPurchaseLine(ctx context.Context, arg InsertPurchaseLine
 		&i.VatPaisa,
 		&i.StockUnitCostE4,
 		&i.ReturnedMilli,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -467,7 +477,7 @@ const insertPurchaseReturn = `-- name: InsertPurchaseReturn :one
 INSERT INTO purchase_returns (purchase_id, note_no, reason, taxable_paisa, exempt_paisa, vat_paisa, total_paisa,
     refund_paisa, refund_shift_id, by_user_id, at, bs_date)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-RETURNING id, purchase_id, note_no, reason, taxable_paisa, exempt_paisa, vat_paisa, total_paisa, refund_paisa, refund_shift_id, by_user_id, at, bs_date
+RETURNING id, purchase_id, note_no, reason, taxable_paisa, exempt_paisa, vat_paisa, total_paisa, refund_paisa, refund_shift_id, by_user_id, at, bs_date, restaurant_id
 `
 
 type InsertPurchaseReturnParams struct {
@@ -515,6 +525,7 @@ func (q *Queries) InsertPurchaseReturn(ctx context.Context, arg InsertPurchaseRe
 		&i.ByUserID,
 		&i.At,
 		&i.BsDate,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -548,7 +559,7 @@ const insertSupplierPayment = `-- name: InsertSupplierPayment :one
 INSERT INTO supplier_payments (number, supplier_id, supplier_name, amount_paisa, method, reference, note, shift_id,
     paid_by_user_id, approver_user_id, bs_date, balance_after_paisa)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-RETURNING id, number, supplier_id, supplier_name, amount_paisa, method, reference, note, shift_id, paid_by_user_id, approver_user_id, at, bs_date, balance_after_paisa, voided_at, voided_by_user_id, void_reason, void_shift_id
+RETURNING id, number, supplier_id, supplier_name, amount_paisa, method, reference, note, shift_id, paid_by_user_id, approver_user_id, at, bs_date, balance_after_paisa, voided_at, voided_by_user_id, void_reason, void_shift_id, restaurant_id
 `
 
 type InsertSupplierPaymentParams struct {
@@ -602,6 +613,7 @@ func (q *Queries) InsertSupplierPayment(ctx context.Context, arg InsertSupplierP
 		&i.VoidedByUserID,
 		&i.VoidReason,
 		&i.VoidShiftID,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -619,7 +631,7 @@ func (q *Queries) LastSupplierPaymentAt(ctx context.Context, supplierID uuid.UUI
 
 const listItemPurchaseSettings = `-- name: ListItemPurchaseSettings :many
 
-SELECT inventory_item_id, preferred_supplier_id, default_unit_key, buy_up_to_milli, updated_at FROM item_purchase_settings ORDER BY inventory_item_id
+SELECT inventory_item_id, preferred_supplier_id, default_unit_key, buy_up_to_milli, updated_at, restaurant_id FROM item_purchase_settings ORDER BY inventory_item_id
 `
 
 // Purchase settings / buy list ---------------------------------------------------
@@ -638,6 +650,7 @@ func (q *Queries) ListItemPurchaseSettings(ctx context.Context) ([]ItemPurchaseS
 			&i.DefaultUnitKey,
 			&i.BuyUpToMilli,
 			&i.UpdatedAt,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -690,7 +703,7 @@ func (q *Queries) ListLastPurchasePrices(ctx context.Context) ([]ListLastPurchas
 }
 
 const listPurchaseLinesFor = `-- name: ListPurchaseLinesFor :many
-SELECT id, purchase_id, sort, inventory_item_id, name_en, name_ne, stock_unit, quantity_milli, unit_key, unit_label_en, unit_label_ne, factor_milli, unit_cost_paisa, vat_applies, amount_paisa, discount_paisa, vat_paisa, stock_unit_cost_e4, returned_milli FROM purchase_lines WHERE purchase_id = ANY($1::uuid[]) ORDER BY purchase_id, sort
+SELECT id, purchase_id, sort, inventory_item_id, name_en, name_ne, stock_unit, quantity_milli, unit_key, unit_label_en, unit_label_ne, factor_milli, unit_cost_paisa, vat_applies, amount_paisa, discount_paisa, vat_paisa, stock_unit_cost_e4, returned_milli, restaurant_id FROM purchase_lines WHERE purchase_id = ANY($1::uuid[]) ORDER BY purchase_id, sort
 `
 
 func (q *Queries) ListPurchaseLinesFor(ctx context.Context, ids []uuid.UUID) ([]PurchaseLine, error) {
@@ -722,6 +735,7 @@ func (q *Queries) ListPurchaseLinesFor(ctx context.Context, ids []uuid.UUID) ([]
 			&i.VatPaisa,
 			&i.StockUnitCostE4,
 			&i.ReturnedMilli,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -734,7 +748,7 @@ func (q *Queries) ListPurchaseLinesFor(ctx context.Context, ids []uuid.UUID) ([]
 }
 
 const listPurchaseReturnLinesFor = `-- name: ListPurchaseReturnLinesFor :many
-SELECT rl.return_id, rl.purchase_line_id, rl.quantity_milli, rl.net_paisa, rl.vat_paisa FROM purchase_return_lines rl JOIN purchase_returns r ON r.id = rl.return_id
+SELECT rl.return_id, rl.purchase_line_id, rl.quantity_milli, rl.net_paisa, rl.vat_paisa, rl.restaurant_id FROM purchase_return_lines rl JOIN purchase_returns r ON r.id = rl.return_id
 WHERE r.purchase_id = ANY($1::uuid[])
 `
 
@@ -753,6 +767,7 @@ func (q *Queries) ListPurchaseReturnLinesFor(ctx context.Context, ids []uuid.UUI
 			&i.QuantityMilli,
 			&i.NetPaisa,
 			&i.VatPaisa,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -765,7 +780,7 @@ func (q *Queries) ListPurchaseReturnLinesFor(ctx context.Context, ids []uuid.UUI
 }
 
 const listPurchaseReturnsFor = `-- name: ListPurchaseReturnsFor :many
-SELECT r.id, r.purchase_id, r.note_no, r.reason, r.taxable_paisa, r.exempt_paisa, r.vat_paisa, r.total_paisa, r.refund_paisa, r.refund_shift_id, r.by_user_id, r.at, r.bs_date, COALESCE(u.name, '')::text AS by_name
+SELECT r.id, r.purchase_id, r.note_no, r.reason, r.taxable_paisa, r.exempt_paisa, r.vat_paisa, r.total_paisa, r.refund_paisa, r.refund_shift_id, r.by_user_id, r.at, r.bs_date, r.restaurant_id, COALESCE(u.name, '')::text AS by_name
 FROM purchase_returns r LEFT JOIN users u ON u.id = r.by_user_id
 WHERE r.purchase_id = ANY($1::uuid[])
 ORDER BY r.at, r.id
@@ -785,6 +800,7 @@ type ListPurchaseReturnsForRow struct {
 	ByUserID      uuid.UUID   `json:"by_user_id"`
 	At            time.Time   `json:"at"`
 	BsDate        string      `json:"bs_date"`
+	RestaurantID  uuid.UUID   `json:"restaurant_id"`
 	ByName        string      `json:"by_name"`
 }
 
@@ -811,6 +827,7 @@ func (q *Queries) ListPurchaseReturnsFor(ctx context.Context, ids []uuid.UUID) (
 			&i.ByUserID,
 			&i.At,
 			&i.BsDate,
+			&i.RestaurantID,
 			&i.ByName,
 		); err != nil {
 			return nil, err
@@ -824,7 +841,7 @@ func (q *Queries) ListPurchaseReturnsFor(ctx context.Context, ids []uuid.UUID) (
 }
 
 const listPurchaseRows = `-- name: ListPurchaseRows :many
-SELECT p.id, p.number, p.supplier_id, p.supplier_name, p.supplier_pan, p.supplier_bill_no, p.bill_date, p.bill_date_bs, p.fiscal_year, p.is_vat_bill, p.discount_paisa, p.taxable_paisa, p.exempt_paisa, p.vat_paisa, p.total_paisa, p.status, p.void_reason, p.voided_by_user_id, p.voided_at, p.recorded_by_user_id, p.at, COALESCE(u.name, '')::text AS recorded_by_name
+SELECT p.id, p.number, p.supplier_id, p.supplier_name, p.supplier_pan, p.supplier_bill_no, p.bill_date, p.bill_date_bs, p.fiscal_year, p.is_vat_bill, p.discount_paisa, p.taxable_paisa, p.exempt_paisa, p.vat_paisa, p.total_paisa, p.status, p.void_reason, p.voided_by_user_id, p.voided_at, p.recorded_by_user_id, p.at, p.restaurant_id, COALESCE(u.name, '')::text AS recorded_by_name
 FROM purchases p LEFT JOIN users u ON u.id = p.recorded_by_user_id
 WHERE p.bill_date >= $1::date AND p.bill_date <= $2::date
   AND ($3::boolean OR p.status = 'RECORDED')
@@ -864,6 +881,7 @@ type ListPurchaseRowsRow struct {
 	VoidedAt         pgtype.Timestamptz `json:"voided_at"`
 	RecordedByUserID uuid.UUID          `json:"recorded_by_user_id"`
 	At               time.Time          `json:"at"`
+	RestaurantID     uuid.UUID          `json:"restaurant_id"`
 	RecordedByName   string             `json:"recorded_by_name"`
 }
 
@@ -905,6 +923,7 @@ func (q *Queries) ListPurchaseRows(ctx context.Context, arg ListPurchaseRowsPara
 			&i.VoidedAt,
 			&i.RecordedByUserID,
 			&i.At,
+			&i.RestaurantID,
 			&i.RecordedByName,
 		); err != nil {
 			return nil, err
@@ -959,7 +978,7 @@ func (q *Queries) ListSupplierDebts(ctx context.Context, supplierID uuid.UUID) (
 }
 
 const listSupplierPaymentRows = `-- name: ListSupplierPaymentRows :many
-SELECT sp.id, sp.number, sp.supplier_id, sp.supplier_name, sp.amount_paisa, sp.method, sp.reference, sp.note, sp.shift_id, sp.paid_by_user_id, sp.approver_user_id, sp.at, sp.bs_date, sp.balance_after_paisa, sp.voided_at, sp.voided_by_user_id, sp.void_reason, sp.void_shift_id, COALESCE(pu.name, '')::text AS paid_by_name, COALESCE(au.name, '')::text AS approver_name
+SELECT sp.id, sp.number, sp.supplier_id, sp.supplier_name, sp.amount_paisa, sp.method, sp.reference, sp.note, sp.shift_id, sp.paid_by_user_id, sp.approver_user_id, sp.at, sp.bs_date, sp.balance_after_paisa, sp.voided_at, sp.voided_by_user_id, sp.void_reason, sp.void_shift_id, sp.restaurant_id, COALESCE(pu.name, '')::text AS paid_by_name, COALESCE(au.name, '')::text AS approver_name
 FROM supplier_payments sp
 LEFT JOIN users pu ON pu.id = sp.paid_by_user_id
 LEFT JOIN users au ON au.id = sp.approver_user_id
@@ -986,6 +1005,7 @@ type ListSupplierPaymentRowsRow struct {
 	VoidedByUserID    pgtype.UUID        `json:"voided_by_user_id"`
 	VoidReason        string             `json:"void_reason"`
 	VoidShiftID       pgtype.UUID        `json:"void_shift_id"`
+	RestaurantID      uuid.UUID          `json:"restaurant_id"`
 	PaidByName        string             `json:"paid_by_name"`
 	ApproverName      string             `json:"approver_name"`
 }
@@ -1018,6 +1038,7 @@ func (q *Queries) ListSupplierPaymentRows(ctx context.Context, supplierID uuid.U
 			&i.VoidedByUserID,
 			&i.VoidReason,
 			&i.VoidShiftID,
+			&i.RestaurantID,
 			&i.PaidByName,
 			&i.ApproverName,
 		); err != nil {
@@ -1119,7 +1140,7 @@ func (q *Queries) ListSupplierStatementReturns(ctx context.Context, supplierID u
 }
 
 const listSuppliersWithBalance = `-- name: ListSuppliersWithBalance :many
-SELECT s.id, s.name, s.phone, s.address, s.pan, s.vat_registered, s.contact_person, s.notes, s.active, s.opening_balance_paisa, s.created_by_user_id, s.created_at, s.updated_at, b.balance_paisa
+SELECT s.id, s.name, s.phone, s.address, s.pan, s.vat_registered, s.contact_person, s.notes, s.active, s.opening_balance_paisa, s.created_by_user_id, s.created_at, s.updated_at, s.restaurant_id, b.balance_paisa
 FROM suppliers s JOIN supplier_balances b ON b.supplier_id = s.id
 ORDER BY lower(s.name), s.id
 `
@@ -1138,6 +1159,7 @@ type ListSuppliersWithBalanceRow struct {
 	CreatedByUserID     pgtype.UUID `json:"created_by_user_id"`
 	CreatedAt           time.Time   `json:"created_at"`
 	UpdatedAt           time.Time   `json:"updated_at"`
+	RestaurantID        uuid.UUID   `json:"restaurant_id"`
 	BalancePaisa        int64       `json:"balance_paisa"`
 }
 
@@ -1164,6 +1186,7 @@ func (q *Queries) ListSuppliersWithBalance(ctx context.Context) ([]ListSuppliers
 			&i.CreatedByUserID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.RestaurantID,
 			&i.BalancePaisa,
 		); err != nil {
 			return nil, err
@@ -1178,7 +1201,7 @@ func (q *Queries) ListSuppliersWithBalance(ctx context.Context) ([]ListSuppliers
 
 const listVatPurchasesInRange = `-- name: ListVatPurchasesInRange :many
 
-SELECT id, number, supplier_id, supplier_name, supplier_pan, supplier_bill_no, bill_date, bill_date_bs, fiscal_year, is_vat_bill, discount_paisa, taxable_paisa, exempt_paisa, vat_paisa, total_paisa, status, void_reason, voided_by_user_id, voided_at, recorded_by_user_id, at FROM purchases
+SELECT id, number, supplier_id, supplier_name, supplier_pan, supplier_bill_no, bill_date, bill_date_bs, fiscal_year, is_vat_bill, discount_paisa, taxable_paisa, exempt_paisa, vat_paisa, total_paisa, status, void_reason, voided_by_user_id, voided_at, recorded_by_user_id, at, restaurant_id FROM purchases
 WHERE is_vat_bill AND status = 'RECORDED' AND bill_date >= $1::date AND bill_date <= $2::date
 ORDER BY bill_date, at, number
 `
@@ -1220,6 +1243,7 @@ func (q *Queries) ListVatPurchasesInRange(ctx context.Context, arg ListVatPurcha
 			&i.VoidedAt,
 			&i.RecordedByUserID,
 			&i.At,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -1232,7 +1256,7 @@ func (q *Queries) ListVatPurchasesInRange(ctx context.Context, arg ListVatPurcha
 }
 
 const listVatReturnsInRange = `-- name: ListVatReturnsInRange :many
-SELECT r.id, r.purchase_id, r.note_no, r.reason, r.taxable_paisa, r.exempt_paisa, r.vat_paisa, r.total_paisa, r.refund_paisa, r.refund_shift_id, r.by_user_id, r.at, r.bs_date, p.supplier_bill_no, p.supplier_name, p.supplier_pan
+SELECT r.id, r.purchase_id, r.note_no, r.reason, r.taxable_paisa, r.exempt_paisa, r.vat_paisa, r.total_paisa, r.refund_paisa, r.refund_shift_id, r.by_user_id, r.at, r.bs_date, r.restaurant_id, p.supplier_bill_no, p.supplier_name, p.supplier_pan
 FROM purchase_returns r JOIN purchases p ON p.id = r.purchase_id
 WHERE p.is_vat_bill AND p.status = 'RECORDED'
   AND (r.at AT TIME ZONE 'Asia/Kathmandu')::date >= $1::date
@@ -1259,6 +1283,7 @@ type ListVatReturnsInRangeRow struct {
 	ByUserID       uuid.UUID   `json:"by_user_id"`
 	At             time.Time   `json:"at"`
 	BsDate         string      `json:"bs_date"`
+	RestaurantID   uuid.UUID   `json:"restaurant_id"`
 	SupplierBillNo string      `json:"supplier_bill_no"`
 	SupplierName   string      `json:"supplier_name"`
 	SupplierPan    string      `json:"supplier_pan"`
@@ -1288,6 +1313,7 @@ func (q *Queries) ListVatReturnsInRange(ctx context.Context, arg ListVatReturnsI
 			&i.ByUserID,
 			&i.At,
 			&i.BsDate,
+			&i.RestaurantID,
 			&i.SupplierBillNo,
 			&i.SupplierName,
 			&i.SupplierPan,
@@ -1303,7 +1329,7 @@ func (q *Queries) ListVatReturnsInRange(ctx context.Context, arg ListVatReturnsI
 }
 
 const lockPurchase = `-- name: LockPurchase :one
-SELECT id, number, supplier_id, supplier_name, supplier_pan, supplier_bill_no, bill_date, bill_date_bs, fiscal_year, is_vat_bill, discount_paisa, taxable_paisa, exempt_paisa, vat_paisa, total_paisa, status, void_reason, voided_by_user_id, voided_at, recorded_by_user_id, at FROM purchases WHERE id = $1 FOR UPDATE
+SELECT id, number, supplier_id, supplier_name, supplier_pan, supplier_bill_no, bill_date, bill_date_bs, fiscal_year, is_vat_bill, discount_paisa, taxable_paisa, exempt_paisa, vat_paisa, total_paisa, status, void_reason, voided_by_user_id, voided_at, recorded_by_user_id, at, restaurant_id FROM purchases WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockPurchase(ctx context.Context, id uuid.UUID) (Purchase, error) {
@@ -1331,12 +1357,13 @@ func (q *Queries) LockPurchase(ctx context.Context, id uuid.UUID) (Purchase, err
 		&i.VoidedAt,
 		&i.RecordedByUserID,
 		&i.At,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const lockSupplier = `-- name: LockSupplier :one
-SELECT id, name, phone, address, pan, vat_registered, contact_person, notes, active, opening_balance_paisa, created_by_user_id, created_at, updated_at FROM suppliers WHERE id = $1 FOR UPDATE
+SELECT id, name, phone, address, pan, vat_registered, contact_person, notes, active, opening_balance_paisa, created_by_user_id, created_at, updated_at, restaurant_id FROM suppliers WHERE id = $1 FOR UPDATE
 `
 
 // Serialises balance checks (payments, bills, returns) per supplier.
@@ -1357,12 +1384,13 @@ func (q *Queries) LockSupplier(ctx context.Context, id uuid.UUID) (Supplier, err
 		&i.CreatedByUserID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const lockSupplierPayment = `-- name: LockSupplierPayment :one
-SELECT id, number, supplier_id, supplier_name, amount_paisa, method, reference, note, shift_id, paid_by_user_id, approver_user_id, at, bs_date, balance_after_paisa, voided_at, voided_by_user_id, void_reason, void_shift_id FROM supplier_payments WHERE id = $1 FOR UPDATE
+SELECT id, number, supplier_id, supplier_name, amount_paisa, method, reference, note, shift_id, paid_by_user_id, approver_user_id, at, bs_date, balance_after_paisa, voided_at, voided_by_user_id, void_reason, void_shift_id, restaurant_id FROM supplier_payments WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockSupplierPayment(ctx context.Context, id uuid.UUID) (SupplierPayment, error) {
@@ -1387,6 +1415,7 @@ func (q *Queries) LockSupplierPayment(ctx context.Context, id uuid.UUID) (Suppli
 		&i.VoidedByUserID,
 		&i.VoidReason,
 		&i.VoidShiftID,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -1435,7 +1464,7 @@ func (q *Queries) SetInventoryUnitCost(ctx context.Context, arg SetInventoryUnit
 }
 
 const setSupplierActive = `-- name: SetSupplierActive :one
-UPDATE suppliers SET active = $2, updated_at = now() WHERE id = $1 RETURNING id, name, phone, address, pan, vat_registered, contact_person, notes, active, opening_balance_paisa, created_by_user_id, created_at, updated_at
+UPDATE suppliers SET active = $2, updated_at = now() WHERE id = $1 RETURNING id, name, phone, address, pan, vat_registered, contact_person, notes, active, opening_balance_paisa, created_by_user_id, created_at, updated_at, restaurant_id
 `
 
 type SetSupplierActiveParams struct {
@@ -1460,6 +1489,7 @@ func (q *Queries) SetSupplierActive(ctx context.Context, arg SetSupplierActivePa
 		&i.CreatedByUserID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -1545,7 +1575,7 @@ const updateSupplier = `-- name: UpdateSupplier :one
 UPDATE suppliers SET name = $2, phone = $3, address = $4, pan = $5, vat_registered = $6,
     contact_person = $7, notes = $8, updated_at = now()
 WHERE id = $1
-RETURNING id, name, phone, address, pan, vat_registered, contact_person, notes, active, opening_balance_paisa, created_by_user_id, created_at, updated_at
+RETURNING id, name, phone, address, pan, vat_registered, contact_person, notes, active, opening_balance_paisa, created_by_user_id, created_at, updated_at, restaurant_id
 `
 
 type UpdateSupplierParams struct {
@@ -1585,6 +1615,7 @@ func (q *Queries) UpdateSupplier(ctx context.Context, arg UpdateSupplierParams) 
 		&i.CreatedByUserID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -1594,7 +1625,7 @@ INSERT INTO item_purchase_settings (inventory_item_id, preferred_supplier_id, de
 VALUES ($1, $2, $3, $4, now())
 ON CONFLICT (inventory_item_id) DO UPDATE SET preferred_supplier_id = EXCLUDED.preferred_supplier_id,
     default_unit_key = EXCLUDED.default_unit_key, buy_up_to_milli = EXCLUDED.buy_up_to_milli, updated_at = now()
-RETURNING inventory_item_id, preferred_supplier_id, default_unit_key, buy_up_to_milli, updated_at
+RETURNING inventory_item_id, preferred_supplier_id, default_unit_key, buy_up_to_milli, updated_at, restaurant_id
 `
 
 type UpsertItemPurchaseSettingsParams struct {
@@ -1618,6 +1649,7 @@ func (q *Queries) UpsertItemPurchaseSettings(ctx context.Context, arg UpsertItem
 		&i.DefaultUnitKey,
 		&i.BuyUpToMilli,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }

@@ -30,3 +30,31 @@ SELECT * FROM restaurant_staff WHERE user_id = $1 AND restaurant_id = $2;
 INSERT INTO restaurant_staff (user_id, restaurant_id, role)
 VALUES ($1, $2, $3)
 ON CONFLICT (user_id, restaurant_id) DO UPDATE SET role = EXCLUDED.role;
+
+-- name: ListRestaurantIDs :many
+-- Every restaurant, for background jobs that run once per restaurant.
+SELECT id FROM restaurants ORDER BY created_at, id;
+
+-- name: SetRestaurantScope :exec
+-- Acts for a restaurant until the end of the current transaction.
+SELECT set_config('app.restaurant_id', sqlc.arg(restaurant_id)::text, true);
+
+-- name: SeedRestaurantRows :exec
+-- The per-restaurant singleton and counter rows of a new restaurant. Runs inside
+-- the creating transaction, after SetRestaurantScope (restaurant_id defaults from it).
+WITH s AS (
+    INSERT INTO settings (name_en, billing_mode) VALUES (sqlc.arg(name)::text, 'ESTIMATE')
+), a AS (
+    INSERT INTO alert_config DEFAULT VALUES
+), an AS (
+    INSERT INTO analytics_settings DEFAULT VALUES
+), r AS (
+    INSERT INTO reservation_settings DEFAULT VALUES
+), l AS (
+    INSERT INTO loyalty_settings DEFAULT VALUES
+), c AS (
+    INSERT INTO purchase_counters (kind, next_number) VALUES ('PURCHASE', 1), ('PAYMENT', 1)
+)
+INSERT INTO calendar_events (key, name_en, name_ne, from_date, to_date, kind, built_in, approximate)
+SELECT key, name_en, name_ne, from_date, to_date, kind, true, approximate
+FROM calendar_event_templates;

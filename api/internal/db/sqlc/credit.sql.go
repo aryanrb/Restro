@@ -15,7 +15,7 @@ import (
 
 const allocateRepaymentNumber = `-- name: AllocateRepaymentNumber :one
 INSERT INTO repayment_counters (id, next_number) VALUES (true, 2)
-ON CONFLICT (id) DO UPDATE SET next_number = repayment_counters.next_number + 1
+ON CONFLICT (restaurant_id) DO UPDATE SET next_number = repayment_counters.next_number + 1
 RETURNING (next_number - 1)::int AS number
 `
 
@@ -30,7 +30,7 @@ func (q *Queries) AllocateRepaymentNumber(ctx context.Context) (int32, error) {
 const createCustomer = `-- name: CreateCustomer :one
 INSERT INTO customers (name, phone, notes, pan, address, contact_person, created_by_user_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, name, phone, notes, credit_limit_paisa, active, pan, address, contact_person, created_by_user_id, created_at, updated_at, credit_account, loyalty_member, loyalty_joined_at, loyalty_joined_by_user_id, loyalty_consent_at, birth_month_bs, card_token
+RETURNING id, name, phone, notes, credit_limit_paisa, active, pan, address, contact_person, created_by_user_id, created_at, updated_at, credit_account, loyalty_member, loyalty_joined_at, loyalty_joined_by_user_id, loyalty_consent_at, birth_month_bs, card_token, restaurant_id
 `
 
 type CreateCustomerParams struct {
@@ -74,6 +74,7 @@ func (q *Queries) CreateCustomer(ctx context.Context, arg CreateCustomerParams) 
 		&i.LoyaltyConsentAt,
 		&i.BirthMonthBs,
 		&i.CardToken,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -82,7 +83,7 @@ const createOnAccountPayment = `-- name: CreateOnAccountPayment :one
 INSERT INTO payments (invoice_id, method, amount_paisa, reference, confirmed_by_user_id, shift_id, status,
                       customer_id, customer_name, balance_after_paisa, credit_approved_by_user_id)
 VALUES ($1, 'ON_ACCOUNT', $2, $3, $4, $5, 'CONFIRMED', $6, $7, $8, $9)
-RETURNING id, invoice_id, method, amount_paisa, reference, confirmed_by_user_id, shift_id, status, created_at, customer_id, customer_name, balance_after_paisa, credit_approved_by_user_id
+RETURNING id, invoice_id, method, amount_paisa, reference, confirmed_by_user_id, shift_id, status, created_at, customer_id, customer_name, balance_after_paisa, credit_approved_by_user_id, restaurant_id
 `
 
 type CreateOnAccountPaymentParams struct {
@@ -125,6 +126,7 @@ func (q *Queries) CreateOnAccountPayment(ctx context.Context, arg CreateOnAccoun
 		&i.CustomerName,
 		&i.BalanceAfterPaisa,
 		&i.CreditApprovedByUserID,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -230,7 +232,7 @@ func (q *Queries) CustomerIDByPhone(ctx context.Context, phone string) (uuid.UUI
 }
 
 const getCustomerWithBalance = `-- name: GetCustomerWithBalance :one
-SELECT c.id, c.name, c.phone, c.notes, c.credit_limit_paisa, c.active, c.pan, c.address, c.contact_person, c.created_by_user_id, c.created_at, c.updated_at, c.credit_account, c.loyalty_member, c.loyalty_joined_at, c.loyalty_joined_by_user_id, c.loyalty_consent_at, c.birth_month_bs, c.card_token, b.balance_paisa
+SELECT c.id, c.name, c.phone, c.notes, c.credit_limit_paisa, c.active, c.pan, c.address, c.contact_person, c.created_by_user_id, c.created_at, c.updated_at, c.credit_account, c.loyalty_member, c.loyalty_joined_at, c.loyalty_joined_by_user_id, c.loyalty_consent_at, c.birth_month_bs, c.card_token, c.restaurant_id, b.balance_paisa
 FROM customers c JOIN customer_balances b ON b.customer_id = c.id
 WHERE c.id = $1
 `
@@ -255,6 +257,7 @@ type GetCustomerWithBalanceRow struct {
 	LoyaltyConsentAt      pgtype.Timestamptz `json:"loyalty_consent_at"`
 	BirthMonthBs          pgtype.Int2        `json:"birth_month_bs"`
 	CardToken             pgtype.Text        `json:"card_token"`
+	RestaurantID          uuid.UUID          `json:"restaurant_id"`
 	BalancePaisa          int64              `json:"balance_paisa"`
 }
 
@@ -281,13 +284,14 @@ func (q *Queries) GetCustomerWithBalance(ctx context.Context, id uuid.UUID) (Get
 		&i.LoyaltyConsentAt,
 		&i.BirthMonthBs,
 		&i.CardToken,
+		&i.RestaurantID,
 		&i.BalancePaisa,
 	)
 	return i, err
 }
 
 const getRepaymentDetail = `-- name: GetRepaymentDetail :one
-SELECT r.id, r.number, r.customer_id, r.amount_paisa, r.method, r.reference, r.note, r.shift_id, r.taken_by_user_id, r.bs_date, r.balance_after_paisa, r.created_at, r.voided_at, r.voided_by_user_id, r.void_reason, c.name AS customer_name, COALESCE(u.name, '')::text AS taken_by_name
+SELECT r.id, r.number, r.customer_id, r.amount_paisa, r.method, r.reference, r.note, r.shift_id, r.taken_by_user_id, r.bs_date, r.balance_after_paisa, r.created_at, r.voided_at, r.voided_by_user_id, r.void_reason, r.restaurant_id, c.name AS customer_name, COALESCE(u.name, '')::text AS taken_by_name
 FROM repayments r
 JOIN customers c ON c.id = r.customer_id
 LEFT JOIN users u ON u.id = r.taken_by_user_id
@@ -310,6 +314,7 @@ type GetRepaymentDetailRow struct {
 	VoidedAt          pgtype.Timestamptz `json:"voided_at"`
 	VoidedByUserID    pgtype.UUID        `json:"voided_by_user_id"`
 	VoidReason        string             `json:"void_reason"`
+	RestaurantID      uuid.UUID          `json:"restaurant_id"`
 	CustomerName      string             `json:"customer_name"`
 	TakenByName       string             `json:"taken_by_name"`
 }
@@ -333,6 +338,7 @@ func (q *Queries) GetRepaymentDetail(ctx context.Context, id uuid.UUID) (GetRepa
 		&i.VoidedAt,
 		&i.VoidedByUserID,
 		&i.VoidReason,
+		&i.RestaurantID,
 		&i.CustomerName,
 		&i.TakenByName,
 	)
@@ -396,7 +402,7 @@ func (q *Queries) ListCreditCharges(ctx context.Context, customerID pgtype.UUID)
 
 const listCustomersWithBalance = `-- name: ListCustomersWithBalance :many
 
-SELECT c.id, c.name, c.phone, c.notes, c.credit_limit_paisa, c.active, c.pan, c.address, c.contact_person, c.created_by_user_id, c.created_at, c.updated_at, c.credit_account, c.loyalty_member, c.loyalty_joined_at, c.loyalty_joined_by_user_id, c.loyalty_consent_at, c.birth_month_bs, c.card_token, b.balance_paisa
+SELECT c.id, c.name, c.phone, c.notes, c.credit_limit_paisa, c.active, c.pan, c.address, c.contact_person, c.created_by_user_id, c.created_at, c.updated_at, c.credit_account, c.loyalty_member, c.loyalty_joined_at, c.loyalty_joined_by_user_id, c.loyalty_consent_at, c.birth_month_bs, c.card_token, c.restaurant_id, b.balance_paisa
 FROM customers c JOIN customer_balances b ON b.customer_id = c.id
 ORDER BY lower(c.name), c.created_at, c.id
 `
@@ -421,6 +427,7 @@ type ListCustomersWithBalanceRow struct {
 	LoyaltyConsentAt      pgtype.Timestamptz `json:"loyalty_consent_at"`
 	BirthMonthBs          pgtype.Int2        `json:"birth_month_bs"`
 	CardToken             pgtype.Text        `json:"card_token"`
+	RestaurantID          uuid.UUID          `json:"restaurant_id"`
 	BalancePaisa          int64              `json:"balance_paisa"`
 }
 
@@ -454,6 +461,7 @@ func (q *Queries) ListCustomersWithBalance(ctx context.Context) ([]ListCustomers
 			&i.LoyaltyConsentAt,
 			&i.BirthMonthBs,
 			&i.CardToken,
+			&i.RestaurantID,
 			&i.BalancePaisa,
 		); err != nil {
 			return nil, err
@@ -492,7 +500,7 @@ func (q *Queries) ListInvoiceCreditCustomers(ctx context.Context, invoiceID uuid
 }
 
 const listLiveRepayments = `-- name: ListLiveRepayments :many
-SELECT id, number, customer_id, amount_paisa, method, reference, note, shift_id, taken_by_user_id, bs_date, balance_after_paisa, created_at, voided_at, voided_by_user_id, void_reason FROM repayments
+SELECT id, number, customer_id, amount_paisa, method, reference, note, shift_id, taken_by_user_id, bs_date, balance_after_paisa, created_at, voided_at, voided_by_user_id, void_reason, restaurant_id FROM repayments
 WHERE voided_at IS NULL
   AND ($1::uuid IS NULL OR customer_id = $1::uuid)
 ORDER BY created_at, number
@@ -524,6 +532,7 @@ func (q *Queries) ListLiveRepayments(ctx context.Context, customerID pgtype.UUID
 			&i.VoidedAt,
 			&i.VoidedByUserID,
 			&i.VoidReason,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -536,7 +545,7 @@ func (q *Queries) ListLiveRepayments(ctx context.Context, customerID pgtype.UUID
 }
 
 const listRepaymentDetails = `-- name: ListRepaymentDetails :many
-SELECT r.id, r.number, r.customer_id, r.amount_paisa, r.method, r.reference, r.note, r.shift_id, r.taken_by_user_id, r.bs_date, r.balance_after_paisa, r.created_at, r.voided_at, r.voided_by_user_id, r.void_reason, c.name AS customer_name, COALESCE(u.name, '')::text AS taken_by_name
+SELECT r.id, r.number, r.customer_id, r.amount_paisa, r.method, r.reference, r.note, r.shift_id, r.taken_by_user_id, r.bs_date, r.balance_after_paisa, r.created_at, r.voided_at, r.voided_by_user_id, r.void_reason, r.restaurant_id, c.name AS customer_name, COALESCE(u.name, '')::text AS taken_by_name
 FROM repayments r
 JOIN customers c ON c.id = r.customer_id
 LEFT JOIN users u ON u.id = r.taken_by_user_id
@@ -560,6 +569,7 @@ type ListRepaymentDetailsRow struct {
 	VoidedAt          pgtype.Timestamptz `json:"voided_at"`
 	VoidedByUserID    pgtype.UUID        `json:"voided_by_user_id"`
 	VoidReason        string             `json:"void_reason"`
+	RestaurantID      uuid.UUID          `json:"restaurant_id"`
 	CustomerName      string             `json:"customer_name"`
 	TakenByName       string             `json:"taken_by_name"`
 }
@@ -590,6 +600,7 @@ func (q *Queries) ListRepaymentDetails(ctx context.Context, customerID uuid.UUID
 			&i.VoidedAt,
 			&i.VoidedByUserID,
 			&i.VoidReason,
+			&i.RestaurantID,
 			&i.CustomerName,
 			&i.TakenByName,
 		); err != nil {
@@ -604,7 +615,7 @@ func (q *Queries) ListRepaymentDetails(ctx context.Context, customerID uuid.UUID
 }
 
 const lockCustomer = `-- name: LockCustomer :one
-SELECT id, name, phone, notes, credit_limit_paisa, active, pan, address, contact_person, created_by_user_id, created_at, updated_at, credit_account, loyalty_member, loyalty_joined_at, loyalty_joined_by_user_id, loyalty_consent_at, birth_month_bs, card_token FROM customers WHERE id = $1 FOR UPDATE
+SELECT id, name, phone, notes, credit_limit_paisa, active, pan, address, contact_person, created_by_user_id, created_at, updated_at, credit_account, loyalty_member, loyalty_joined_at, loyalty_joined_by_user_id, loyalty_consent_at, birth_month_bs, card_token, restaurant_id FROM customers WHERE id = $1 FOR UPDATE
 `
 
 // Locks the account for the billing / repayment transaction, so two tills can't
@@ -632,12 +643,13 @@ func (q *Queries) LockCustomer(ctx context.Context, id uuid.UUID) (Customer, err
 		&i.LoyaltyConsentAt,
 		&i.BirthMonthBs,
 		&i.CardToken,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const lockRepayment = `-- name: LockRepayment :one
-SELECT id, number, customer_id, amount_paisa, method, reference, note, shift_id, taken_by_user_id, bs_date, balance_after_paisa, created_at, voided_at, voided_by_user_id, void_reason FROM repayments WHERE id = $1 FOR UPDATE
+SELECT id, number, customer_id, amount_paisa, method, reference, note, shift_id, taken_by_user_id, bs_date, balance_after_paisa, created_at, voided_at, voided_by_user_id, void_reason, restaurant_id FROM repayments WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockRepayment(ctx context.Context, id uuid.UUID) (Repayment, error) {
@@ -659,6 +671,7 @@ func (q *Queries) LockRepayment(ctx context.Context, id uuid.UUID) (Repayment, e
 		&i.VoidedAt,
 		&i.VoidedByUserID,
 		&i.VoidReason,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -686,7 +699,7 @@ func (q *Queries) RepaymentsSince(ctx context.Context, createdAt time.Time) (int
 }
 
 const setCustomerActive = `-- name: SetCustomerActive :one
-UPDATE customers SET active = $2, updated_at = now() WHERE id = $1 RETURNING id, name, phone, notes, credit_limit_paisa, active, pan, address, contact_person, created_by_user_id, created_at, updated_at, credit_account, loyalty_member, loyalty_joined_at, loyalty_joined_by_user_id, loyalty_consent_at, birth_month_bs, card_token
+UPDATE customers SET active = $2, updated_at = now() WHERE id = $1 RETURNING id, name, phone, notes, credit_limit_paisa, active, pan, address, contact_person, created_by_user_id, created_at, updated_at, credit_account, loyalty_member, loyalty_joined_at, loyalty_joined_by_user_id, loyalty_consent_at, birth_month_bs, card_token, restaurant_id
 `
 
 type SetCustomerActiveParams struct {
@@ -717,6 +730,7 @@ func (q *Queries) SetCustomerActive(ctx context.Context, arg SetCustomerActivePa
 		&i.LoyaltyConsentAt,
 		&i.BirthMonthBs,
 		&i.CardToken,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -738,7 +752,7 @@ UPDATE customers
 SET name = $2, phone = $3, notes = $4, pan = $5, address = $6, contact_person = $7,
     credit_limit_paisa = $8, updated_at = now()
 WHERE id = $1
-RETURNING id, name, phone, notes, credit_limit_paisa, active, pan, address, contact_person, created_by_user_id, created_at, updated_at, credit_account, loyalty_member, loyalty_joined_at, loyalty_joined_by_user_id, loyalty_consent_at, birth_month_bs, card_token
+RETURNING id, name, phone, notes, credit_limit_paisa, active, pan, address, contact_person, created_by_user_id, created_at, updated_at, credit_account, loyalty_member, loyalty_joined_at, loyalty_joined_by_user_id, loyalty_consent_at, birth_month_bs, card_token, restaurant_id
 `
 
 type UpdateCustomerParams struct {
@@ -784,6 +798,7 @@ func (q *Queries) UpdateCustomer(ctx context.Context, arg UpdateCustomerParams) 
 		&i.LoyaltyConsentAt,
 		&i.BirthMonthBs,
 		&i.CardToken,
+		&i.RestaurantID,
 	)
 	return i, err
 }

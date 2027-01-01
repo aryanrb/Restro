@@ -19,13 +19,13 @@ ROLLBACK TO SAVEPOINT alert_rule;
 -- --- config ---
 
 -- name: GetAlertConfig :one
-SELECT * FROM alert_config WHERE id = 1;
+SELECT * FROM alert_config WHERE restaurant_id = app_restaurant_id();
 
 -- name: UpdateAlertConfig :one
 UPDATE alert_config SET overrides = @overrides, opening_hours = @opening_hours,
     after_hours_grace_minutes = @after_hours_grace_minutes, quiet_from = @quiet_from, quiet_to = @quiet_to,
     daily_push_cap = @daily_push_cap, recipient_ids = @recipient_ids::uuid[], updated_at = now()
-WHERE id = 1
+WHERE restaurant_id = app_restaurant_id()
 RETURNING *;
 
 -- --- alerts ---
@@ -42,7 +42,7 @@ INSERT INTO alerts (rule, severity, subject_user_id, approver_ids, involved_ids,
 VALUES (@rule, @severity, sqlc.narg('subject_user_id')::uuid, @approver_ids::uuid[], @involved_ids::uuid[], @subject,
         @num_params, @text_params, @business_date, @at, @at, sqlc.narg('shift_id')::uuid, sqlc.narg('invoice_id')::uuid,
         ARRAY[@audit_id::bigint], @group_key, sqlc.narg('dedup_key')::text)
-ON CONFLICT (rule, group_key) WHERE status = 'OPEN' DO UPDATE SET
+ON CONFLICT (restaurant_id, rule, group_key) WHERE status = 'OPEN' DO UPDATE SET
     count = alerts.count + 1,
     last_at = EXCLUDED.last_at,
     num_params = EXCLUDED.num_params,

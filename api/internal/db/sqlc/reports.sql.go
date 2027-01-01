@@ -224,7 +224,7 @@ func (q *Queries) DailySalesDetail(ctx context.Context, arg DailySalesDetailPara
 }
 
 const queryAuditLog = `-- name: QueryAuditLog :many
-SELECT id, actor_user_id, action, entity, entity_id, before, after, reason, approver_user_id, device_label, created_at FROM audit_log
+SELECT id, actor_user_id, action, entity, entity_id, before, after, reason, approver_user_id, device_label, created_at, restaurant_id FROM audit_log
 WHERE created_at BETWEEN $1 AND $2 AND ($3::text = '' OR action = $3::text)
 ORDER BY created_at DESC
 LIMIT $4
@@ -263,6 +263,7 @@ func (q *Queries) QueryAuditLog(ctx context.Context, arg QueryAuditLogParams) ([
 			&i.ApproverUserID,
 			&i.DeviceLabel,
 			&i.CreatedAt,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}

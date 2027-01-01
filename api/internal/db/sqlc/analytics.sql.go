@@ -114,16 +114,22 @@ type AnalyticsDaysInParams struct {
 	ToDay   pgtype.Date `json:"to_day"`
 }
 
+type AnalyticsDaysInRow struct {
+	Day     pgtype.Date `json:"day"`
+	Summary []byte      `json:"summary"`
+	BuiltAt time.Time   `json:"built_at"`
+}
+
 // Summary store ---------------------------------------------------------------
-func (q *Queries) AnalyticsDaysIn(ctx context.Context, arg AnalyticsDaysInParams) ([]AnalyticsDay, error) {
+func (q *Queries) AnalyticsDaysIn(ctx context.Context, arg AnalyticsDaysInParams) ([]AnalyticsDaysInRow, error) {
 	rows, err := q.db.Query(ctx, analyticsDaysIn, arg.FromDay, arg.ToDay)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []AnalyticsDay{}
+	items := []AnalyticsDaysInRow{}
 	for rows.Next() {
-		var i AnalyticsDay
+		var i AnalyticsDaysInRow
 		if err := rows.Scan(&i.Day, &i.Summary, &i.BuiltAt); err != nil {
 			return nil, err
 		}
@@ -620,7 +626,7 @@ func (q *Queries) ClearAnalyticsDirtyDays(ctx context.Context, days []pgtype.Dat
 const createCalendarEvent = `-- name: CreateCalendarEvent :one
 INSERT INTO calendar_events (name_en, name_ne, from_date, to_date, kind, created_by_user_id, key)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, name_en, name_ne, from_date, to_date, kind, built_in, created_by_user_id, key, approximate, created_at, updated_at
+RETURNING id, name_en, name_ne, from_date, to_date, kind, built_in, created_by_user_id, key, approximate, created_at, updated_at, restaurant_id
 `
 
 type CreateCalendarEventParams struct {
@@ -657,6 +663,7 @@ func (q *Queries) CreateCalendarEvent(ctx context.Context, arg CreateCalendarEve
 		&i.Approximate,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -689,7 +696,7 @@ func (q *Queries) DeleteCalendarEvent(ctx context.Context, id uuid.UUID) (int64,
 
 const getAnalyticsSettings = `-- name: GetAnalyticsSettings :one
 
-SELECT managers_see_staff, highlight_rules FROM analytics_settings WHERE id
+SELECT managers_see_staff, highlight_rules FROM analytics_settings WHERE restaurant_id = app_restaurant_id()
 `
 
 type GetAnalyticsSettingsRow struct {
@@ -706,7 +713,7 @@ func (q *Queries) GetAnalyticsSettings(ctx context.Context) (GetAnalyticsSetting
 }
 
 const getCalendarEvent = `-- name: GetCalendarEvent :one
-SELECT id, name_en, name_ne, from_date, to_date, kind, built_in, created_by_user_id, key, approximate, created_at, updated_at FROM calendar_events WHERE id = $1
+SELECT id, name_en, name_ne, from_date, to_date, kind, built_in, created_by_user_id, key, approximate, created_at, updated_at, restaurant_id FROM calendar_events WHERE id = $1
 `
 
 func (q *Queries) GetCalendarEvent(ctx context.Context, id uuid.UUID) (CalendarEvent, error) {
@@ -725,13 +732,14 @@ func (q *Queries) GetCalendarEvent(ctx context.Context, id uuid.UUID) (CalendarE
 		&i.Approximate,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const listCalendarEventsIn = `-- name: ListCalendarEventsIn :many
 
-SELECT id, name_en, name_ne, from_date, to_date, kind, built_in, created_by_user_id, key, approximate, created_at, updated_at FROM calendar_events
+SELECT id, name_en, name_ne, from_date, to_date, kind, built_in, created_by_user_id, key, approximate, created_at, updated_at, restaurant_id FROM calendar_events
 WHERE from_date <= $1 AND to_date >= $2
 ORDER BY from_date, name_en, id
 `
@@ -764,6 +772,7 @@ func (q *Queries) ListCalendarEventsIn(ctx context.Context, arg ListCalendarEven
 			&i.Approximate,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -777,7 +786,7 @@ func (q *Queries) ListCalendarEventsIn(ctx context.Context, arg ListCalendarEven
 
 const saveAnalyticsSettings = `-- name: SaveAnalyticsSettings :one
 UPDATE analytics_settings SET managers_see_staff = $1, highlight_rules = $2, updated_at = now()
-WHERE id
+WHERE restaurant_id = app_restaurant_id()
 RETURNING managers_see_staff, highlight_rules
 `
 
@@ -803,7 +812,7 @@ UPDATE calendar_events
 SET name_en = $1, name_ne = $2, from_date = $3, to_date = $4, kind = $5,
     key = $6, approximate = false, updated_at = now()
 WHERE id = $7
-RETURNING id, name_en, name_ne, from_date, to_date, kind, built_in, created_by_user_id, key, approximate, created_at, updated_at
+RETURNING id, name_en, name_ne, from_date, to_date, kind, built_in, created_by_user_id, key, approximate, created_at, updated_at, restaurant_id
 `
 
 type UpdateCalendarEventParams struct {
@@ -841,13 +850,14 @@ func (q *Queries) UpdateCalendarEvent(ctx context.Context, arg UpdateCalendarEve
 		&i.Approximate,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const upsertAnalyticsDay = `-- name: UpsertAnalyticsDay :exec
 INSERT INTO analytics_days (day, summary, built_at) VALUES ($1, $2, now())
-ON CONFLICT (day) DO UPDATE SET summary = EXCLUDED.summary, built_at = EXCLUDED.built_at
+ON CONFLICT (restaurant_id, day) DO UPDATE SET summary = EXCLUDED.summary, built_at = EXCLUDED.built_at
 `
 
 type UpsertAnalyticsDayParams struct {
