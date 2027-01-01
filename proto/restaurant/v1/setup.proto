@@ -1,0 +1,47 @@
+// Signup and free trial (setup). Source: restaurant-management docs/superpowers/specs/2026-11-30-signup-and-free-trial-design.md
+// (sections 5.6 and 5.8); copied from the web repo's docs/handoff/proto/setup.proto so the generated TS matches.
+
+syntax = "proto3";
+
+package restaurant.v1;
+
+enum ChecklistStep {
+  CHECKLIST_STEP_UNSPECIFIED = 0;
+  CHECKLIST_STEP_BUSINESS = 1;
+  CHECKLIST_STEP_MENU = 2;
+  CHECKLIST_STEP_TABLES = 3;
+  CHECKLIST_STEP_STAFF = 4;
+  CHECKLIST_STEP_PRINTER = 5;
+  CHECKLIST_STEP_PAYMENT_QR = 6;
+  CHECKLIST_STEP_FIRST_ORDER = 7;
+}
+
+message ChecklistItem {
+  ChecklistStep step = 1;
+  bool done = 2;
+}
+
+message Checklist {
+  repeated ChecklistItem steps = 1;
+  bool dismissed = 2;
+}
+
+// Step statuses are computed on the server from real data; the Mark* RPCs record the few facts that cannot be derived.
+service SetupService {
+  rpc GetChecklist(GetChecklistRequest) returns (GetChecklistResponse);
+  rpc Dismiss(DismissRequest) returns (DismissResponse);
+  rpc MarkPrinterTested(MarkPrinterTestedRequest) returns (MarkPrinterTestedResponse);
+  rpc MarkCashOnly(MarkCashOnlyRequest) returns (MarkCashOnlyResponse); // owner takes no QR payments: PAYMENT_QR done
+  rpc MarkNoPan(MarkNoPanRequest) returns (MarkNoPanResponse); // restaurant has no PAN/VAT: BUSINESS done
+}
+
+message GetChecklistRequest {}
+message GetChecklistResponse { Checklist checklist = 1; }
+message DismissRequest {}
+message DismissResponse {}
+message MarkPrinterTestedRequest {}
+message MarkPrinterTestedResponse {}
+message MarkCashOnlyRequest {}
+message MarkCashOnlyResponse {}
+message MarkNoPanRequest {}
+message MarkNoPanResponse {}

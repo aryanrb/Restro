@@ -1,0 +1,68 @@
+// Signup and free trial (console). Source: restaurant-management docs/superpowers/specs/2026-11-30-signup-and-free-trial-design.md
+// (sections 5.6 and 5.8); copied from the web repo's docs/handoff/proto/console.proto so the generated TS matches.
+
+syntax = "proto3";
+
+package restaurant.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "restaurant/v1/subscription.proto";
+import "restaurant/v1/settings.proto"; // BillingMode
+
+message RestaurantNote {
+  google.protobuf.Timestamp at = 1;
+  string by = 2;
+  string text = 3;
+}
+
+message RestaurantSummary {
+  string id = 1;
+  string name = 2;
+  string owner_email = 3;
+  string mobile = 4;
+  string city = 5;
+  google.protobuf.Timestamp created_at = 6;
+  Subscription subscription = 7;
+  int32 checklist_done = 8;
+  bool duplicate_pan = 9; // another restaurant already uses this PAN
+  BillingMode billing_mode = 10;
+  repeated RestaurantNote notes = 11;
+}
+
+// Restro staff only: every RPC requires role OPERATOR (error NOT_ALLOWED otherwise).
+// Switching a restaurant to TAX_INVOICE is an operator decision, taken after checking its PAN/VAT registration
+// and only once Restro's own IRD status allows it (spec section 5.8).
+service ConsoleService {
+  rpc ListRestaurants(ListRestaurantsRequest) returns (ListRestaurantsResponse);
+  rpc ListPaymentReports(ListPaymentReportsRequest) returns (ListPaymentReportsResponse);
+  rpc ConfirmPayment(ConfirmPaymentRequest) returns (ConfirmPaymentResponse);
+  rpc RejectPayment(RejectPaymentRequest) returns (RejectPaymentResponse);
+  rpc ExtendTrial(ExtendTrialRequest) returns (ExtendTrialResponse); // days: 7 or 30
+  rpc SetPaused(SetPausedRequest) returns (SetPausedResponse);
+  rpc SetFounding(SetFoundingRequest) returns (SetFoundingResponse);
+  rpc SetBillingMode(SetBillingModeRequest) returns (SetBillingModeResponse);
+  rpc AddNote(AddNoteRequest) returns (AddNoteResponse);
+  rpc ResetOwnerPassword(ResetOwnerPasswordRequest) returns (ResetOwnerPasswordResponse);
+}
+
+message ListRestaurantsRequest { string filter = 1 [(buf.validate.field).string.max_len = 100]; } // free text over name, email, mobile; empty = all
+message ListRestaurantsResponse { repeated RestaurantSummary restaurants = 1; }
+message ListPaymentReportsRequest {}
+message ListPaymentReportsResponse { repeated PaymentReport reports = 1; }
+message ConfirmPaymentRequest { string id = 1 [(buf.validate.field).string.min_len = 1]; }
+message ConfirmPaymentResponse {}
+message RejectPaymentRequest { string id = 1 [(buf.validate.field).string.min_len = 1]; string reason = 2 [(buf.validate.field).string.min_len = 1]; }
+message RejectPaymentResponse {}
+message ExtendTrialRequest { string restaurant_id = 1 [(buf.validate.field).string.min_len = 1]; int32 days = 2 [(buf.validate.field).int32 = {in: [7, 30]}]; }
+message ExtendTrialResponse {}
+message SetPausedRequest { string restaurant_id = 1 [(buf.validate.field).string.min_len = 1]; bool paused = 2; }
+message SetPausedResponse {}
+message SetFoundingRequest { string restaurant_id = 1 [(buf.validate.field).string.min_len = 1]; bool founding = 2; }
+message SetFoundingResponse {}
+message SetBillingModeRequest { string restaurant_id = 1 [(buf.validate.field).string.min_len = 1]; BillingMode mode = 2 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}]; }
+message SetBillingModeResponse {}
+message AddNoteRequest { string restaurant_id = 1 [(buf.validate.field).string.min_len = 1]; string text = 2 [(buf.validate.field).string = {min_len: 1, max_len: 1000}]; }
+message AddNoteResponse {}
+message ResetOwnerPasswordRequest { string restaurant_id = 1 [(buf.validate.field).string.min_len = 1]; }
+message ResetOwnerPasswordResponse {}

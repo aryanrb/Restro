@@ -21,7 +21,7 @@ Resume rule: a task is done only when its box is ticked here **and** its commit 
 - [x] Task 1 — Tenancy foundation (orgs, restaurants, memberships, email identity)
 - [x] Task 2 — `restaurant_id` on every per-restaurant table
 - [x] Task 3 — Request scoping + row-level security + realtime/background scoping
-- [ ] Task 4 — Contracts and schema for the four signup services (skeletons)
+- [x] Task 4 — Contracts and schema for the four signup services (skeletons)
 - [ ] Task 5 — SubscriptionService + pause enforcement
 - [ ] Task 6 — AccountService (signup, verify, reset, Google)
 - [ ] Task 7 — SetupService (checklist)
@@ -326,3 +326,9 @@ Repo: `restaurant-management` (branch `feat/signup-backend`), dir `web/`.
 - Task 3: Ruling: auth service methods scope themselves from the actor/device (PinLogin/ListPinUsers by the device's restaurant; EnrollDevice/SaveStaff/ResetPin/ListStaff/SetLanguage by the actor's), and ResolveActor/password lookup unscope themselves, rather than relying only on the interceptor — they are called directly by tests and by other services — cost if wrong: none.
 - Task 3: Ruling: `SetRestaurantScope` (used by `tenancy.CreateRestaurant`) also clears `app.bypass` for the rest of the transaction, so signup's unscoped tx becomes strictly scoped to the new restaurant after it is created — cost if wrong: none.
 - Task 3: Ruling: Step 5 (web real-server suite) was not run by the implementing agent (left to the coordinator, as allowed) — cost if wrong: a regression only that suite would catch surfaces later.
+- Task 4: Ruling: subscription.proto uses `enum SubscriptionPaymentMethod { SUBSCRIPTION_PAYMENT_METHOD_UNSPECIFIED/QR/BANK }` (for `PaymentReport.method` and `ReportPaymentRequest.method`) instead of the original draft's `PaymentMethod`, which clashes with billing.proto's — copied from the web repo's updated draft so the generated TS matches (coordinator's instruction) — cost if wrong: none; DB keeps 'QR'/'BANK' strings.
+- Task 4: Ruling: the four protos are copied verbatim from `restaurant-management/docs/handoff/proto/` except the 3-line "PROPOSAL" header, replaced by a source note; account.proto's "ENUM ADDITIONS" comment block stays (already done in common.proto) to keep the files identical — cost if wrong: a stale comment.
+- Task 4: Ruling: skeleton handlers embed the generated `Unimplemented*ServiceHandler` (so every RPC returns `connect.CodeUnimplemented`) with the service/handler split already in place (`service.go` + `handler.go` per package) — cost if wrong: none.
+- Task 4: Ruling: `restaurant_notes` also gets `DEFAULT app_restaurant_id()` and the tenant RLS policy (plan was silent); the console reaches it unscoped — cost if wrong: none.
+- Task 4: Ruling: `googleauth` verifies ID tokens through Google's tokeninfo endpoint (checks aud = GOOGLE_CLIENT_ID, issuer, email_verified) instead of local JWKS signature checks — no new dependency; one HTTPS call per Google sign-in, which is rare — cost if wrong: swap in a JWKS verifier behind the same `Verifier` interface.
+- Task 4: Ruling: `mail.New(mail.Config{SMTPURL, From, Env}, log)` takes a small config struct rather than `*config.Config` (no mail→config import); the dev route answers JSON `{"code": "<6 digits or empty>"}` — Task 9's e2e reads `.code` — cost if wrong: trivial.

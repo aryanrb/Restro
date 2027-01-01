@@ -1,0 +1,71 @@
+// Signup and free trial (subscription). Source: restaurant-management docs/superpowers/specs/2026-11-30-signup-and-free-trial-design.md
+// (sections 5.6 and 5.8); copied from the web repo's docs/handoff/proto/subscription.proto so the generated TS matches.
+
+syntax = "proto3";
+
+package restaurant.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+
+enum SubscriptionState {
+  SUBSCRIPTION_STATE_UNSPECIFIED = 0;
+  SUBSCRIPTION_STATE_TRIAL = 1;
+  SUBSCRIPTION_STATE_ACTIVE = 2;
+  SUBSCRIPTION_STATE_GRACE = 3;
+  SUBSCRIPTION_STATE_PAUSED = 4;
+}
+
+// Not billing.proto's PaymentMethod (that one is how a guest paid a bill): this is how a restaurant paid Restro.
+enum SubscriptionPaymentMethod {
+  SUBSCRIPTION_PAYMENT_METHOD_UNSPECIFIED = 0;
+  SUBSCRIPTION_PAYMENT_METHOD_QR = 1;
+  SUBSCRIPTION_PAYMENT_METHOD_BANK = 2;
+}
+
+enum PaymentReportStatus {
+  PAYMENT_REPORT_STATUS_UNSPECIFIED = 0;
+  PAYMENT_REPORT_STATUS_PENDING = 1;
+  PAYMENT_REPORT_STATUS_CONFIRMED = 2;
+  PAYMENT_REPORT_STATUS_REJECTED = 3;
+}
+
+message PaymentReport {
+  string id = 1;
+  string restaurant_id = 2;
+  int64 amount_npr = 3;
+  SubscriptionPaymentMethod method = 4;
+  string reference = 5;
+  google.protobuf.Timestamp reported_at = 6;
+  PaymentReportStatus status = 7;
+  string reason = 8; // set when REJECTED
+}
+
+message Subscription {
+  SubscriptionState state = 1;
+  google.protobuf.Timestamp trial_ends_at = 2;
+  google.protobuf.Timestamp paid_until = 3; // unset until the first confirmed payment
+  google.protobuf.Timestamp grace_ends_at = 4; // set while GRACE
+  int64 price_npr = 5;
+  bool founding = 6; // price locked for 3 years
+  bool email_verified = 7;
+  google.protobuf.Timestamp verify_by = 8; // unset once verified
+  PaymentReport pending_payment = 9;
+}
+
+// PAUSED is enforced on the server in order and billing RPCs (error SUBSCRIPTION_PAUSED), not only hidden in the UI.
+service SubscriptionService {
+  rpc GetSubscription(GetSubscriptionRequest) returns (GetSubscriptionResponse);
+  rpc ReportPayment(ReportPaymentRequest) returns (ReportPaymentResponse);
+}
+
+message GetSubscriptionRequest {}
+message GetSubscriptionResponse { Subscription subscription = 1; }
+
+message ReportPaymentRequest {
+  int64 amount_npr = 1 [(buf.validate.field).int64.gt = 0];
+  SubscriptionPaymentMethod method = 2 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];
+  string reference = 3 [(buf.validate.field).string.min_len = 1];
+  bytes image = 4 [(buf.validate.field).bytes.max_len = 5242880]; // optional screenshot of the payment, max 5 MB
+}
+message ReportPaymentResponse { PaymentReport report = 1; }

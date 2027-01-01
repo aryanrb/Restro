@@ -17,6 +17,7 @@ import (
 
 	restaurantv1 "github.com/oneaccord/restro/api/gen/restaurant/v1"
 	"github.com/oneaccord/restro/api/gen/restaurant/v1/restaurantv1connect"
+	"github.com/oneaccord/restro/api/internal/account"
 	"github.com/oneaccord/restro/api/internal/alerts"
 	"github.com/oneaccord/restro/api/internal/analytics"
 	"github.com/oneaccord/restro/api/internal/auth"
@@ -24,18 +25,24 @@ import (
 	"github.com/oneaccord/restro/api/internal/catalog"
 	"github.com/oneaccord/restro/api/internal/config"
 	"github.com/oneaccord/restro/api/internal/connecterr"
+	"github.com/oneaccord/restro/api/internal/console"
 	"github.com/oneaccord/restro/api/internal/credit"
+	"github.com/oneaccord/restro/api/internal/db/sqlc"
+	"github.com/oneaccord/restro/api/internal/googleauth"
 	"github.com/oneaccord/restro/api/internal/guest"
 	"github.com/oneaccord/restro/api/internal/inventory"
 	"github.com/oneaccord/restro/api/internal/kitchen"
 	"github.com/oneaccord/restro/api/internal/live"
 	"github.com/oneaccord/restro/api/internal/loyalty"
+	"github.com/oneaccord/restro/api/internal/mail"
 	"github.com/oneaccord/restro/api/internal/orders"
 	"github.com/oneaccord/restro/api/internal/purchases"
 	"github.com/oneaccord/restro/api/internal/realtime"
 	"github.com/oneaccord/restro/api/internal/reports"
 	"github.com/oneaccord/restro/api/internal/reservations"
+	"github.com/oneaccord/restro/api/internal/setup"
 	"github.com/oneaccord/restro/api/internal/shift"
+	"github.com/oneaccord/restro/api/internal/subscription"
 )
 
 // Deps are everything the services need. Fields fill in as domains land.
@@ -171,6 +178,28 @@ func New(d Deps) *echo.Echo {
 	mount(e, guestPath, guestHH)
 	// The guest page's own socket: only that table's guest.status pokes.
 	e.GET("/api/guest/ws", echo.WrapHandler(guestSvc.WatchHandler()))
+
+	// Signup and free trial. All four use the normal chain: the session
+	// interceptor never rejects, so AccountService's public RPCs (Signup, login
+	// with Google, password reset) work logged out, while VerifyEmail/ResendCode
+	// see the new owner's session.
+	mailer := mail.New(mail.Config{SMTPURL: d.Cfg.SMTPURL, From: d.Cfg.MailFrom, Env: d.Cfg.Env}, d.Log)
+	q := sqlc.New(d.Pool)
+	accountPath, accountHH := restaurantv1connect.NewAccountServiceHandler(
+		account.NewHandler(account.New(d.Pool, q, authSvc, mailer, googleauth.New(d.Cfg.GoogleClientID), d.Cfg)), ic)
+	mount(e, accountPath, accountHH)
+	subscriptionPath, subscriptionHH := restaurantv1connect.NewSubscriptionServiceHandler(subscription.NewHandler(subscription.New(d.Pool, q)), ic)
+	mount(e, subscriptionPath, subscriptionHH)
+	setupPath, setupHH := restaurantv1connect.NewSetupServiceHandler(setup.NewHandler(setup.New(d.Pool, q)), ic)
+	mount(e, setupPath, setupHH)
+	consolePath, consoleHH := restaurantv1connect.NewConsoleServiceHandler(console.NewHandler(console.New(d.Pool, q, authSvc, mailer)), ic)
+	mount(e, consolePath, consoleHH)
+	if d.Cfg.Env == "dev" {
+		// Dev only (e2e): the last code the log-only mailer "sent" to an address.
+		e.GET("/api/dev/last-code", func(c echo.Context) error {
+			return c.JSON(http.StatusOK, map[string]string{"code": mail.LastCode(c.QueryParam("email"))})
+		})
+	}
 
 	return e
 }

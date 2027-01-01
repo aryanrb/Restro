@@ -511,6 +511,20 @@ type Payment struct {
 	RestaurantID           uuid.UUID   `json:"restaurant_id"`
 }
 
+type PaymentReport struct {
+	ID           uuid.UUID          `json:"id"`
+	RestaurantID uuid.UUID          `json:"restaurant_id"`
+	AmountNpr    int64              `json:"amount_npr"`
+	Method       string             `json:"method"`
+	Reference    string             `json:"reference"`
+	Image        []byte             `json:"image"`
+	ReportedAt   time.Time          `json:"reported_at"`
+	Status       string             `json:"status"`
+	Reason       string             `json:"reason"`
+	DecidedBy    pgtype.UUID        `json:"decided_by"`
+	DecidedAt    pgtype.Timestamptz `json:"decided_at"`
+}
+
 type ProcessedCommand struct {
 	CommandID    uuid.UUID   `json:"command_id"`
 	UserID       pgtype.UUID `json:"user_id"`
@@ -700,6 +714,14 @@ type Restaurant struct {
 	ChecklistDismissed bool               `json:"checklist_dismissed"`
 }
 
+type RestaurantNote struct {
+	ID           uuid.UUID `json:"id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	At           time.Time `json:"at"`
+	ByName       string    `json:"by_name"`
+	Text         string    `json:"text"`
+}
+
 type RestaurantStaff struct {
 	UserID       uuid.UUID `json:"user_id"`
 	RestaurantID uuid.UUID `json:"restaurant_id"`
@@ -878,6 +900,13 @@ type SupplierPayment struct {
 	RestaurantID      uuid.UUID          `json:"restaurant_id"`
 }
 
+type TrialClaim struct {
+	Kind         string    `json:"kind"`
+	Value        string    `json:"value"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	ClaimedAt    time.Time `json:"claimed_at"`
+}
+
 type User struct {
 	ID                uuid.UUID          `json:"id"`
 	Name              string             `json:"name"`
@@ -908,6 +937,17 @@ type VariantRecipeLine struct {
 	QuantityMilli   int64     `json:"quantity_milli"`
 	Sort            int32     `json:"sort"`
 	RestaurantID    uuid.UUID `json:"restaurant_id"`
+}
+
+type VerificationCode struct {
+	ID        uuid.UUID          `json:"id"`
+	Email     string             `json:"email"`
+	Purpose   string             `json:"purpose"`
+	CodeHash  string             `json:"code_hash"`
+	ExpiresAt time.Time          `json:"expires_at"`
+	Attempts  int32              `json:"attempts"`
+	UsedAt    pgtype.Timestamptz `json:"used_at"`
+	CreatedAt time.Time          `json:"created_at"`
 }
 
 type WasteEntry struct {

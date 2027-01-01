@@ -226,6 +226,8 @@ type Querier interface {
 	GetArea(ctx context.Context, id uuid.UUID) (Area, error)
 	GetCalendarEvent(ctx context.Context, id uuid.UUID) (CalendarEvent, error)
 	GetCategory(ctx context.Context, id uuid.UUID) (MenuCategory, error)
+	// Owner setup checklist (SetupService). Filled in by Task 7.
+	GetChecklistFlags(ctx context.Context) (GetChecklistFlagsRow, error)
 	GetCountList(ctx context.Context, id uuid.UUID) (CountList, error)
 	GetCustomerWithBalance(ctx context.Context, id uuid.UUID) (GetCustomerWithBalanceRow, error)
 	GetDeviceByTokenHash(ctx context.Context, tokenHash string) (Device, error)
@@ -251,6 +253,9 @@ type Querier interface {
 	GetOrderCloseState(ctx context.Context, id uuid.UUID) (GetOrderCloseStateRow, error)
 	GetOrderItem(ctx context.Context, id uuid.UUID) (OrderItem, error)
 	GetOrderItemByClientID(ctx context.Context, clientID uuid.UUID) (OrderItem, error)
+	// Subscription and payment reports (SubscriptionService). Filled in by Task 5.
+	// The restaurant's pending payment report (at most one), if any.
+	GetPendingPaymentReport(ctx context.Context) (PaymentReport, error)
 	// Idempotency ---------------------------------------------------------------
 	GetProcessedCommand(ctx context.Context, commandID uuid.UUID) ([]byte, error)
 	GetPurchaseRow(ctx context.Context, id uuid.UUID) (GetPurchaseRowRow, error)
@@ -316,6 +321,8 @@ type Querier interface {
 	InventoryItemIDsWithMovements(ctx context.Context) ([]uuid.UUID, error)
 	KdsSetItemsStatus(ctx context.Context, arg KdsSetItemsStatusParams) error
 	LastSupplierPaymentAt(ctx context.Context, supplierID uuid.UUID) (time.Time, error)
+	// Signup, verification codes and trial claims (AccountService). Filled in by Task 6.
+	LatestVerificationCode(ctx context.Context, arg LatestVerificationCodeParams) (VerificationCode, error)
 	ListActiveUsers(ctx context.Context, restaurantID pgtype.UUID) ([]User, error)
 	// The latest 30 for a viewer (null = owner: everything), oldest first.
 	ListAlertPushes(ctx context.Context, viewer pgtype.UUID) ([]AlertPush, error)
@@ -401,6 +408,8 @@ type Querier interface {
 	ListReservationsBetween(ctx context.Context, arg ListReservationsBetweenParams) ([]ListReservationsBetweenRow, error)
 	// Every restaurant, for background jobs that run once per restaurant.
 	ListRestaurantIDs(ctx context.Context) ([]uuid.UUID, error)
+	// Restro operator console (ConsoleService). Filled in by Task 8.
+	ListRestaurantNotes(ctx context.Context, restaurantID uuid.UUID) ([]RestaurantNote, error)
 	// Restaurants a user may work at, via their memberships.
 	ListRestaurantsForUser(ctx context.Context, userID uuid.UUID) ([]Restaurant, error)
 	// A row is either a cancelled bill's payment (invoice fields set) or a voided

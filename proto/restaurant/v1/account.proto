@@ -1,0 +1,72 @@
+// Signup and free trial (account). Source: restaurant-management docs/superpowers/specs/2026-11-30-signup-and-free-trial-design.md
+// (sections 5.6 and 5.8); copied from the web repo's docs/handoff/proto/account.proto so the generated TS matches.
+
+syntax = "proto3";
+
+package restaurant.v1;
+
+import "buf/validate/validate.proto";
+import "restaurant/v1/auth.proto"; // Session
+import "restaurant/v1/common.proto"; // Language
+
+// ---------------------------------------------------------------------------
+// ENUM ADDITIONS the backend must make to restaurant/v1/common.proto (do not define them here):
+//   enum Role:        ROLE_OPERATOR = 6;                 // Restro staff; lands on /console/, no restaurant section
+//   enum ErrorReason: ERROR_REASON_ALREADY_USED_TRIAL = 42;  // failed_precondition: this email/mobile/Google account already had a trial
+//                     ERROR_REASON_SUBSCRIPTION_PAUSED = 43; // failed_precondition: order and billing RPCs on a PAUSED restaurant
+//                     ERROR_REASON_TOO_SOON = 44;            // resource_exhausted: resend/reset code asked again too early
+//                     ERROR_REASON_TOO_MANY = 45;            // resource_exhausted: too many wrong codes or attempts
+// (Numbers continue after ALREADY_HANDLED = 41; adjust if others are added first.)
+// ---------------------------------------------------------------------------
+
+// Self-serve signup and account recovery. All RPCs except VerifyEmail and ResendCode are unauthenticated.
+// Errors: ALREADY_USED_TRIAL (same email/mobile/Google account already had a trial), DUPLICATE (field = "email"),
+// INVALID (field = the offending field; password minimum is 8 characters).
+service AccountService {
+  rpc Signup(SignupRequest) returns (SignupResponse);
+  rpc GoogleSignup(GoogleSignupRequest) returns (GoogleSignupResponse);
+  rpc GoogleLogin(GoogleLoginRequest) returns (GoogleLoginResponse);
+  // Needs the new owner's session. Wrong code is INVALID (field = "code").
+  rpc VerifyEmail(VerifyEmailRequest) returns (VerifyEmailResponse);
+  rpc ResendCode(ResendCodeRequest) returns (ResendCodeResponse);
+  // Always succeeds from the caller's view (no account enumeration); the code is emailed when the account exists.
+  rpc RequestPasswordReset(RequestPasswordResetRequest) returns (RequestPasswordResetResponse);
+  rpc ResetPassword(ResetPasswordRequest) returns (ResetPasswordResponse);
+}
+
+message SignupRequest {
+  string name = 1 [(buf.validate.field).string.min_len = 1];
+  string restaurant_name = 2 [(buf.validate.field).string.min_len = 1];
+  string email = 3 [(buf.validate.field).string.email = true];
+  string mobile = 4 [(buf.validate.field).string = {pattern: "^9[78][0-9]{8}$"}];
+  string password = 5 [(buf.validate.field).string.min_len = 8];
+  Language language = 6 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];
+}
+message SignupResponse { Session session = 1; }
+
+message GoogleSignupRequest {
+  string id_token = 1 [(buf.validate.field).string.min_len = 1];
+  string restaurant_name = 2 [(buf.validate.field).string.min_len = 1];
+  string mobile = 3 [(buf.validate.field).string = {pattern: "^9[78][0-9]{8}$"}];
+  Language language = 4 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];
+}
+message GoogleSignupResponse { Session session = 1; }
+
+message GoogleLoginRequest { string id_token = 1 [(buf.validate.field).string.min_len = 1]; }
+message GoogleLoginResponse { Session session = 1; }
+
+message VerifyEmailRequest { string code = 1 [(buf.validate.field).string = {pattern: "^[0-9]{6}$"}]; }
+message VerifyEmailResponse {}
+
+message ResendCodeRequest {}
+message ResendCodeResponse {}
+
+message RequestPasswordResetRequest { string email = 1 [(buf.validate.field).string.email = true]; }
+message RequestPasswordResetResponse {}
+
+message ResetPasswordRequest {
+  string email = 1 [(buf.validate.field).string.email = true];
+  string code = 2 [(buf.validate.field).string = {pattern: "^[0-9]{6}$"}];
+  string new_password = 3 [(buf.validate.field).string.min_len = 8];
+}
+message ResetPasswordResponse {}
