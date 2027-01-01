@@ -7,16 +7,505 @@ package sqlc
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const consoleAddNote = `-- name: ConsoleAddNote :one
+INSERT INTO restaurant_notes (restaurant_id, by_name, text) VALUES ($1, $2, $3) RETURNING id, restaurant_id, at, by_name, text
+`
+
+type ConsoleAddNoteParams struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	ByName       string    `json:"by_name"`
+	Text         string    `json:"text"`
+}
+
+func (q *Queries) ConsoleAddNote(ctx context.Context, arg ConsoleAddNoteParams) (RestaurantNote, error) {
+	row := q.db.QueryRow(ctx, consoleAddNote, arg.RestaurantID, arg.ByName, arg.Text)
+	var i RestaurantNote
+	err := row.Scan(
+		&i.ID,
+		&i.RestaurantID,
+		&i.At,
+		&i.ByName,
+		&i.Text,
+	)
+	return i, err
+}
+
+const consoleDecidePaymentReport = `-- name: ConsoleDecidePaymentReport :exec
+UPDATE payment_reports
+SET status = $1, reason = $2, decided_by = $3, decided_at = now()
+WHERE id = $4
+`
+
+type ConsoleDecidePaymentReportParams struct {
+	Status    string      `json:"status"`
+	Reason    string      `json:"reason"`
+	DecidedBy pgtype.UUID `json:"decided_by"`
+	ID        uuid.UUID   `json:"id"`
+}
+
+func (q *Queries) ConsoleDecidePaymentReport(ctx context.Context, arg ConsoleDecidePaymentReportParams) error {
+	_, err := q.db.Exec(ctx, consoleDecidePaymentReport,
+		arg.Status,
+		arg.Reason,
+		arg.DecidedBy,
+		arg.ID,
+	)
+	return err
+}
+
+const consoleGetBillingMode = `-- name: ConsoleGetBillingMode :one
+SELECT billing_mode FROM settings WHERE restaurant_id = $1
+`
+
+func (q *Queries) ConsoleGetBillingMode(ctx context.Context, restaurantID uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, consoleGetBillingMode, restaurantID)
+	var billing_mode string
+	err := row.Scan(&billing_mode)
+	return billing_mode, err
+}
+
+const consoleGetPaymentReportForUpdate = `-- name: ConsoleGetPaymentReportForUpdate :one
+SELECT id, restaurant_id, amount_npr, method, reference, reported_at, status, reason, decided_by, decided_at
+FROM payment_reports WHERE id = $1 FOR UPDATE
+`
+
+type ConsoleGetPaymentReportForUpdateRow struct {
+	ID           uuid.UUID          `json:"id"`
+	RestaurantID uuid.UUID          `json:"restaurant_id"`
+	AmountNpr    int64              `json:"amount_npr"`
+	Method       string             `json:"method"`
+	Reference    string             `json:"reference"`
+	ReportedAt   time.Time          `json:"reported_at"`
+	Status       string             `json:"status"`
+	Reason       string             `json:"reason"`
+	DecidedBy    pgtype.UUID        `json:"decided_by"`
+	DecidedAt    pgtype.Timestamptz `json:"decided_at"`
+}
+
+func (q *Queries) ConsoleGetPaymentReportForUpdate(ctx context.Context, id uuid.UUID) (ConsoleGetPaymentReportForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, consoleGetPaymentReportForUpdate, id)
+	var i ConsoleGetPaymentReportForUpdateRow
+	err := row.Scan(
+		&i.ID,
+		&i.RestaurantID,
+		&i.AmountNpr,
+		&i.Method,
+		&i.Reference,
+		&i.ReportedAt,
+		&i.Status,
+		&i.Reason,
+		&i.DecidedBy,
+		&i.DecidedAt,
+	)
+	return i, err
+}
+
+const consoleGetRestaurantForUpdate = `-- name: ConsoleGetRestaurantForUpdate :one
+SELECT id, organisation_id, name, created_at, trial_ends_at, paid_until, paused, founding, email_verified, verify_by, price_npr, mobile, city, printer_tested, cash_only, no_pan, checklist_dismissed FROM restaurants WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) ConsoleGetRestaurantForUpdate(ctx context.Context, id uuid.UUID) (Restaurant, error) {
+	row := q.db.QueryRow(ctx, consoleGetRestaurantForUpdate, id)
+	var i Restaurant
+	err := row.Scan(
+		&i.ID,
+		&i.OrganisationID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.TrialEndsAt,
+		&i.PaidUntil,
+		&i.Paused,
+		&i.Founding,
+		&i.EmailVerified,
+		&i.VerifyBy,
+		&i.PriceNpr,
+		&i.Mobile,
+		&i.City,
+		&i.PrinterTested,
+		&i.CashOnly,
+		&i.NoPan,
+		&i.ChecklistDismissed,
+	)
+	return i, err
+}
+
+const consoleListNotes = `-- name: ConsoleListNotes :many
+SELECT id, restaurant_id, at, by_name, text FROM restaurant_notes WHERE restaurant_id = ANY($1::uuid[]) ORDER BY at, id
+`
+
+// The notes of the given restaurants, oldest first.
+func (q *Queries) ConsoleListNotes(ctx context.Context, restaurantIds []uuid.UUID) ([]RestaurantNote, error) {
+	rows, err := q.db.Query(ctx, consoleListNotes, restaurantIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RestaurantNote{}
+	for rows.Next() {
+		var i RestaurantNote
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.At,
+			&i.ByName,
+			&i.Text,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const consoleListPaymentReports = `-- name: ConsoleListPaymentReports :many
+SELECT id, restaurant_id, amount_npr, method, reference, reported_at, status, reason, decided_by, decided_at
+FROM payment_reports ORDER BY reported_at DESC, id
+`
+
+type ConsoleListPaymentReportsRow struct {
+	ID           uuid.UUID          `json:"id"`
+	RestaurantID uuid.UUID          `json:"restaurant_id"`
+	AmountNpr    int64              `json:"amount_npr"`
+	Method       string             `json:"method"`
+	Reference    string             `json:"reference"`
+	ReportedAt   time.Time          `json:"reported_at"`
+	Status       string             `json:"status"`
+	Reason       string             `json:"reason"`
+	DecidedBy    pgtype.UUID        `json:"decided_by"`
+	DecidedAt    pgtype.Timestamptz `json:"decided_at"`
+}
+
+// Every payment report, newest first (the screenshot is not listed).
+func (q *Queries) ConsoleListPaymentReports(ctx context.Context) ([]ConsoleListPaymentReportsRow, error) {
+	rows, err := q.db.Query(ctx, consoleListPaymentReports)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ConsoleListPaymentReportsRow{}
+	for rows.Next() {
+		var i ConsoleListPaymentReportsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.AmountNpr,
+			&i.Method,
+			&i.Reference,
+			&i.ReportedAt,
+			&i.Status,
+			&i.Reason,
+			&i.DecidedBy,
+			&i.DecidedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const consoleListRestaurants = `-- name: ConsoleListRestaurants :many
+WITH r AS (
+    SELECT r.id, r.organisation_id, r.name, r.created_at, r.trial_ends_at, r.paid_until, r.paused, r.founding, r.email_verified, r.verify_by, r.price_npr, r.mobile, r.city, r.printer_tested, r.cash_only, r.no_pan, r.checklist_dismissed,
+           COALESCE((SELECT u.email FROM users u
+                     WHERE u.restaurant_id = r.id AND u.role = 'OWNER' AND u.email IS NOT NULL
+                     ORDER BY u.created_at, u.id LIMIT 1), '')::text AS owner_email
+    FROM restaurants r
+)
+SELECT r.id, r.organisation_id, r.name, r.created_at, r.trial_ends_at, r.paid_until, r.paused, r.founding, r.email_verified, r.verify_by, r.price_npr, r.mobile, r.city, r.printer_tested, r.cash_only, r.no_pan, r.checklist_dismissed, r.owner_email,
+       COALESCE(s.billing_mode, 'ESTIMATE')::text AS billing_mode,
+       (btrim(COALESCE(s.pan_number, '')) <> '' AND EXISTS (
+           SELECT 1 FROM settings o
+           WHERE o.restaurant_id <> r.id AND btrim(o.pan_number) = btrim(s.pan_number)
+       ))::bool AS duplicate_pan,
+       (
+           (COALESCE(btrim(s.name_en) <> '' AND btrim(s.address) <> '' AND btrim(s.phone) <> ''
+                     AND (btrim(s.pan_number) <> '' OR r.no_pan), false))::int
+         + ((SELECT count(*) FROM menu_items m WHERE m.restaurant_id = r.id AND m.active) >= 5)::int
+         + (EXISTS (SELECT 1 FROM dining_tables t WHERE t.restaurant_id = r.id AND t.active))::int
+         + (EXISTS (SELECT 1 FROM users u WHERE u.restaurant_id = r.id AND u.active
+                    AND u.role <> 'OWNER' AND u.pin_hash IS NOT NULL))::int
+         + r.printer_tested::int
+         + (COALESCE(s.qr_fonepay_url <> '' OR s.qr_other_url <> '', false) OR r.cash_only)::int
+         + (EXISTS (SELECT 1 FROM invoices i WHERE i.restaurant_id = r.id AND i.status = 'ISSUED'))::int
+       )::int AS checklist_done
+FROM r
+LEFT JOIN settings s ON s.restaurant_id = r.id
+WHERE $1::text = ''
+   OR r.name ILIKE $1::text
+   OR r.owner_email ILIKE $1::text
+   OR r.mobile ILIKE $1::text
+ORDER BY r.created_at DESC, r.id
+`
+
+type ConsoleListRestaurantsRow struct {
+	ID                 uuid.UUID          `json:"id"`
+	OrganisationID     uuid.UUID          `json:"organisation_id"`
+	Name               string             `json:"name"`
+	CreatedAt          time.Time          `json:"created_at"`
+	TrialEndsAt        time.Time          `json:"trial_ends_at"`
+	PaidUntil          pgtype.Timestamptz `json:"paid_until"`
+	Paused             bool               `json:"paused"`
+	Founding           bool               `json:"founding"`
+	EmailVerified      bool               `json:"email_verified"`
+	VerifyBy           pgtype.Timestamptz `json:"verify_by"`
+	PriceNpr           int64              `json:"price_npr"`
+	Mobile             string             `json:"mobile"`
+	City               string             `json:"city"`
+	PrinterTested      bool               `json:"printer_tested"`
+	CashOnly           bool               `json:"cash_only"`
+	NoPan              bool               `json:"no_pan"`
+	ChecklistDismissed bool               `json:"checklist_dismissed"`
+	OwnerEmail         string             `json:"owner_email"`
+	BillingMode        string             `json:"billing_mode"`
+	DuplicatePan       bool               `json:"duplicate_pan"`
+	ChecklistDone      int32              `json:"checklist_done"`
+}
+
+// Every restaurant matching filter (ILIKE pattern over name, owner email and
+// mobile; ” = all), with its owner's email, billing mode, how many setup
+// checklist steps are done (spec 5.2) and whether another restaurant has the
+// same non-empty PAN.
+func (q *Queries) ConsoleListRestaurants(ctx context.Context, filter string) ([]ConsoleListRestaurantsRow, error) {
+	rows, err := q.db.Query(ctx, consoleListRestaurants, filter)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ConsoleListRestaurantsRow{}
+	for rows.Next() {
+		var i ConsoleListRestaurantsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganisationID,
+			&i.Name,
+			&i.CreatedAt,
+			&i.TrialEndsAt,
+			&i.PaidUntil,
+			&i.Paused,
+			&i.Founding,
+			&i.EmailVerified,
+			&i.VerifyBy,
+			&i.PriceNpr,
+			&i.Mobile,
+			&i.City,
+			&i.PrinterTested,
+			&i.CashOnly,
+			&i.NoPan,
+			&i.ChecklistDismissed,
+			&i.OwnerEmail,
+			&i.BillingMode,
+			&i.DuplicatePan,
+			&i.ChecklistDone,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const consoleOwnerEmail = `-- name: ConsoleOwnerEmail :one
+SELECT email::text FROM users
+WHERE restaurant_id = $1 AND role = 'OWNER' AND active AND email IS NOT NULL
+ORDER BY created_at, id LIMIT 1
+`
+
+// The restaurant's first owner with a login email.
+func (q *Queries) ConsoleOwnerEmail(ctx context.Context, restaurantID pgtype.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, consoleOwnerEmail, restaurantID)
+	var email string
+	err := row.Scan(&email)
+	return email, err
+}
+
+const consoleSetBillingMode = `-- name: ConsoleSetBillingMode :exec
+UPDATE settings SET billing_mode = $1, version = version + 1, updated_at = now()
+WHERE restaurant_id = $2
+`
+
+type ConsoleSetBillingModeParams struct {
+	BillingMode  string    `json:"billing_mode"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+}
+
+// The operator's switch between ESTIMATE and TAX_INVOICE (spec 5.8). Bumps the
+// settings version so an open settings form reloads.
+func (q *Queries) ConsoleSetBillingMode(ctx context.Context, arg ConsoleSetBillingModeParams) error {
+	_, err := q.db.Exec(ctx, consoleSetBillingMode, arg.BillingMode, arg.RestaurantID)
+	return err
+}
+
+const consoleSetFounding = `-- name: ConsoleSetFounding :one
+UPDATE restaurants SET founding = $1 WHERE id = $2 RETURNING id, organisation_id, name, created_at, trial_ends_at, paid_until, paused, founding, email_verified, verify_by, price_npr, mobile, city, printer_tested, cash_only, no_pan, checklist_dismissed
+`
+
+type ConsoleSetFoundingParams struct {
+	Founding bool      `json:"founding"`
+	ID       uuid.UUID `json:"id"`
+}
+
+func (q *Queries) ConsoleSetFounding(ctx context.Context, arg ConsoleSetFoundingParams) (Restaurant, error) {
+	row := q.db.QueryRow(ctx, consoleSetFounding, arg.Founding, arg.ID)
+	var i Restaurant
+	err := row.Scan(
+		&i.ID,
+		&i.OrganisationID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.TrialEndsAt,
+		&i.PaidUntil,
+		&i.Paused,
+		&i.Founding,
+		&i.EmailVerified,
+		&i.VerifyBy,
+		&i.PriceNpr,
+		&i.Mobile,
+		&i.City,
+		&i.PrinterTested,
+		&i.CashOnly,
+		&i.NoPan,
+		&i.ChecklistDismissed,
+	)
+	return i, err
+}
+
+const consoleSetPaidUntil = `-- name: ConsoleSetPaidUntil :one
+UPDATE restaurants SET paid_until = $1, paused = false WHERE id = $2 RETURNING id, organisation_id, name, created_at, trial_ends_at, paid_until, paused, founding, email_verified, verify_by, price_npr, mobile, city, printer_tested, cash_only, no_pan, checklist_dismissed
+`
+
+type ConsoleSetPaidUntilParams struct {
+	PaidUntil pgtype.Timestamptz `json:"paid_until"`
+	ID        uuid.UUID          `json:"id"`
+}
+
+// A confirmed payment: paid until the given time and no longer paused.
+func (q *Queries) ConsoleSetPaidUntil(ctx context.Context, arg ConsoleSetPaidUntilParams) (Restaurant, error) {
+	row := q.db.QueryRow(ctx, consoleSetPaidUntil, arg.PaidUntil, arg.ID)
+	var i Restaurant
+	err := row.Scan(
+		&i.ID,
+		&i.OrganisationID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.TrialEndsAt,
+		&i.PaidUntil,
+		&i.Paused,
+		&i.Founding,
+		&i.EmailVerified,
+		&i.VerifyBy,
+		&i.PriceNpr,
+		&i.Mobile,
+		&i.City,
+		&i.PrinterTested,
+		&i.CashOnly,
+		&i.NoPan,
+		&i.ChecklistDismissed,
+	)
+	return i, err
+}
+
+const consoleSetPaused = `-- name: ConsoleSetPaused :one
+UPDATE restaurants SET paused = $1 WHERE id = $2 RETURNING id, organisation_id, name, created_at, trial_ends_at, paid_until, paused, founding, email_verified, verify_by, price_npr, mobile, city, printer_tested, cash_only, no_pan, checklist_dismissed
+`
+
+type ConsoleSetPausedParams struct {
+	Paused bool      `json:"paused"`
+	ID     uuid.UUID `json:"id"`
+}
+
+func (q *Queries) ConsoleSetPaused(ctx context.Context, arg ConsoleSetPausedParams) (Restaurant, error) {
+	row := q.db.QueryRow(ctx, consoleSetPaused, arg.Paused, arg.ID)
+	var i Restaurant
+	err := row.Scan(
+		&i.ID,
+		&i.OrganisationID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.TrialEndsAt,
+		&i.PaidUntil,
+		&i.Paused,
+		&i.Founding,
+		&i.EmailVerified,
+		&i.VerifyBy,
+		&i.PriceNpr,
+		&i.Mobile,
+		&i.City,
+		&i.PrinterTested,
+		&i.CashOnly,
+		&i.NoPan,
+		&i.ChecklistDismissed,
+	)
+	return i, err
+}
+
+const consoleSetTrialEndsAt = `-- name: ConsoleSetTrialEndsAt :one
+UPDATE restaurants SET trial_ends_at = $1 WHERE id = $2 RETURNING id, organisation_id, name, created_at, trial_ends_at, paid_until, paused, founding, email_verified, verify_by, price_npr, mobile, city, printer_tested, cash_only, no_pan, checklist_dismissed
+`
+
+type ConsoleSetTrialEndsAtParams struct {
+	TrialEndsAt time.Time `json:"trial_ends_at"`
+	ID          uuid.UUID `json:"id"`
+}
+
+func (q *Queries) ConsoleSetTrialEndsAt(ctx context.Context, arg ConsoleSetTrialEndsAtParams) (Restaurant, error) {
+	row := q.db.QueryRow(ctx, consoleSetTrialEndsAt, arg.TrialEndsAt, arg.ID)
+	var i Restaurant
+	err := row.Scan(
+		&i.ID,
+		&i.OrganisationID,
+		&i.Name,
+		&i.CreatedAt,
+		&i.TrialEndsAt,
+		&i.PaidUntil,
+		&i.Paused,
+		&i.Founding,
+		&i.EmailVerified,
+		&i.VerifyBy,
+		&i.PriceNpr,
+		&i.Mobile,
+		&i.City,
+		&i.PrinterTested,
+		&i.CashOnly,
+		&i.NoPan,
+		&i.ChecklistDismissed,
+	)
+	return i, err
+}
+
+const countOperators = `-- name: CountOperators :one
+SELECT count(*) FROM users WHERE role = 'OPERATOR'
+`
+
+func (q *Queries) CountOperators(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countOperators)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
 
 const listRestaurantNotes = `-- name: ListRestaurantNotes :many
 
 SELECT id, restaurant_id, at, by_name, text FROM restaurant_notes WHERE restaurant_id = $1 ORDER BY at
 `
 
-// Restro operator console (ConsoleService). Filled in by Task 8.
+// Restro operator console (ConsoleService). Every query here runs unscoped
+// (tenant.Unscoped) or inside a transaction scoped to the affected restaurant.
 func (q *Queries) ListRestaurantNotes(ctx context.Context, restaurantID uuid.UUID) ([]RestaurantNote, error) {
 	rows, err := q.db.Query(ctx, listRestaurantNotes, restaurantID)
 	if err != nil {

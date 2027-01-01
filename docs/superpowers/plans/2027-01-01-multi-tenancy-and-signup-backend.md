@@ -29,6 +29,7 @@ Resume rule: a task is done only when its box is ticked here **and** its commit 
 - [ ] Task 7 — SetupService (checklist)
 - [x] Task 7 — SetupService (checklist)
 - [ ] Task 8 — ConsoleService (Restro operators)
+- [x] Task 8 — ConsoleService (Restro operators)
 - [ ] Task 9 — Web app: real adapters, switch signup on in real mode, real-server e2e
 - [ ] Task 10 — Ops and docs (CLAUDE.md header, .env.example, handoff, deploy notes)
 
@@ -356,3 +357,8 @@ Repo: `restaurant-management` (branch `feat/signup-backend`), dir `web/`.
 - Task 7: Ruling: Dismiss re-reads the checklist data inside its own transaction and writes `setup.dismissed`; Mark* are idempotent (a second call just sets the flag again and writes another audit row) — cost if wrong: duplicate audit rows on double-clicks, harmless.
 - Task 7: Ruling: audit rows use `entity = 'restaurant'`, `entity_id = <restaurant id>`, actions `setup.printer_tested|cash_only|no_pan|dismissed` — cost if wrong: trivial rename.
 - Task 7: Ruling: `server/signup_mount_test.go` no longer expects SetupService to answer 501; new `TestSetupServiceMounted` expects a logged-out GetChecklist to answer 401. Tasks 5/6/8 will make the same edit for their services — cost if wrong: a trivial merge conflict in that map.
+- Task 8: Ruling: the checklist done count in `ConsoleListRestaurants` is computed in console.sql (same 7 rules as spec §5.2 / web `checklist.ts`; tables = active dining_tables) rather than calling Task 7's setup package, which did not exist in this worktree — cost if wrong: swap for setup's query after merge if the rules drift.
+- Task 8: Ruling: console queries are prefixed `Console*` to avoid sqlc name clashes with Tasks 5–7 on merge; mutations start unscoped, then `SetRestaurantScope` to the affected restaurant inside the tx so the writes and the audit row (restaurant_id from `app_restaurant_id()`) are strictly scoped to it — cost if wrong: none.
+- Task 8: Ruling: the Task 5 subscription reader and the Task 6 reset-code issuer are injected as `console.SubscriptionReader` (`For(ctx, q, restaurant, now)`) and `console.CodeIssuer` (`IssueCode(ctx, q, email, purpose)`); `server.go` wires `TODO(merge)` stubs that return an error, so in this branch alone ListRestaurants and ResetOwnerPassword fail at runtime — cost if wrong: on merge, adapt Task 5/6's real functions to these two interfaces (a few lines in server.go).
+- Task 8: Ruling: every mutation locks the restaurant row, validates (`restaurant_id`/`id` parse → INVALID, missing → NOT_FOUND, ExtendTrial days ∉ {7,30} → INVALID `days`) and writes its audit row in a tx scoped to that restaurant; ResetOwnerPassword issues the code + audit in the tx and mails after commit (a mail failure leaves a valid unused code) — cost if wrong: none beyond one resend.
+- Task 8: Ruling: the seeded operator is named "Restro operator" (notes show it as `by`); the service file is `console.go` (per this plan's Files list) rather than the `service.go` convention — cost if wrong: rename.
