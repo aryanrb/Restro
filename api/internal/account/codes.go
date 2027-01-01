@@ -89,6 +89,12 @@ func checkCode(ctx context.Context, q *sqlc.Queries, email, purpose, code string
 	if err != nil {
 		return connecterr.Internal(fmt.Errorf("count attempt: %w", err))
 	}
+	// The counter is the gate: parallel guesses that all read the code before any
+	// was counted each get their own count here, and only the first
+	// maxCodeAttempt are compared at all (a right guess past the limit fails too).
+	if counted.Attempts > maxCodeAttempt {
+		return TooMany()
+	}
 	ok, err := auth.VerifySecret(code, counted.CodeHash)
 	if err != nil {
 		return connecterr.Internal(err)

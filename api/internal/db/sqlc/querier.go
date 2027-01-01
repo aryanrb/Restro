@@ -139,8 +139,9 @@ type Querier interface {
 	ConsoleSetPaused(ctx context.Context, arg ConsoleSetPausedParams) (Restaurant, error)
 	ConsoleSetTrialEndsAt(ctx context.Context, arg ConsoleSetTrialEndsAtParams) (Restaurant, error)
 	CountActiveOwners(ctx context.Context, restaurantID pgtype.UUID) (int64, error)
-	// Counts one attempt against a live code before it is checked (so parallel
-	// guesses cannot slip under the limit). No row when the code is used/expired.
+	// Counts one attempt against a live code before it is checked; the caller
+	// refuses to compare once the returned count is past the limit, so parallel
+	// guesses cannot slip under it. No row when the code is used/expired.
 	CountCodeAttempt(ctx context.Context, id uuid.UUID) (VerificationCode, error)
 	// --- pushes ---
 	CountDayAlertPushes(ctx context.Context, arg CountDayAlertPushesParams) (int32, error)

@@ -30,7 +30,14 @@ checklist (SetupService); Restro operators run the console (ConsoleService).
 - PAUSED restaurants (trial/grace over, or paused by an operator) get
   `SUBSCRIPTION_PAUSED` on new orders and bills only (`subscription.PauseInterceptor`).
 - Migrations run as the owner role; migration 023 creates `restro_app` (the owner must
-  be allowed to `CREATE ROLE`, or an admin creates it once). Tests: fixtures that need
+  be allowed to `CREATE ROLE`, or an admin creates it once). Since 026 every RLS table
+  is `FORCE ROW LEVEL SECURITY` (the owner is filtered too): a later migration that
+  changes tenant rows must `SET LOCAL app.bypass = 'on'` first. A new view over tenant
+  tables needs `WITH (security_invoker = true)`, or it reads every restaurant.
+- Connect **directly** to Postgres, never through a transaction-mode pooler (Neon
+  `-pooler` hosts are refused at boot): the scope lives on the connection.
+- `RUNTIME_ENV` defaults to `prod`; set `RUNTIME_ENV=dev` locally for the dev-only
+  `/api/dev/last-code` route and non-Secure cookies. Tests: fixtures that need
   owner powers (TRUNCATE) use `dbtest.Admin()`.
 
 ## Stack

@@ -49,7 +49,7 @@ func Load() (*Config, error) {
 	cfg := &Config{
 		Port:            getenv("PORT", "8080"),
 		DatabaseURL:     os.Getenv("DATABASE_URL"),
-		Env:             getenv("RUNTIME_ENV", "dev"),
+		Env:             getenv("RUNTIME_ENV", "prod"), // dev-only routes are opt-in
 		CORSOrigins:     splitList(getenv("CORS_ORIGINS", "http://localhost:5173")),
 		CookieCrossSite: strings.EqualFold(os.Getenv("COOKIE_SAMESITE"), "none"),
 		VAPIDPublicKey:  strings.TrimSpace(os.Getenv("VAPID_PUBLIC_KEY")),
@@ -66,6 +66,12 @@ func Load() (*Config, error) {
 	}
 	if cfg.DatabaseURL == "" {
 		return nil, fmt.Errorf("DATABASE_URL is required")
+	}
+	// Row-level security scopes live on the connection (SET ROLE restro_app,
+	// app.restaurant_id); a transaction-mode pooler would hand them to other
+	// requests. Use the direct (non-pooler) connection string.
+	if strings.Contains(strings.ToLower(cfg.DatabaseURL), "-pooler.") {
+		return nil, fmt.Errorf("DATABASE_URL points at a connection pooler; use the direct connection string (row-level security needs session state)")
 	}
 	return cfg, nil
 }

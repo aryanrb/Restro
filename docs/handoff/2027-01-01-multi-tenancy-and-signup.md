@@ -28,7 +28,8 @@ Branch `feat/multi-tenancy` (plan: `docs/superpowers/plans/2027-01-01-multi-tena
 2. Migrations run as the **owner** role in `DATABASE_URL`. Migration 023 creates `restro_app NOLOGIN` and grants it to the owner. **Neon:** the owner role must be allowed to `CREATE ROLE` (Neon's default `neondb_owner` normally has CREATEROLE — check). If it cannot, an admin runs `CREATE ROLE restro_app NOLOGIN; GRANT restro_app TO <owner>;` once before deploying.
 3. The app then `SET ROLE restro_app` on every pooled connection, so RLS applies although it connects with the owner's credentials. Don't give `restro_app` BYPASSRLS or TRUNCATE.
 4. Set `SEED_OPERATOR_EMAIL`/`SEED_OPERATOR_PASSWORD` for the first deploy, then remove the password from the environment.
-5. `RUNTIME_ENV` must not be `dev` in production (the dev route serves the last code per email).
+5. `RUNTIME_ENV` must not be `dev` in production (the dev route serves the last code per email); unset means `prod`.
+6. `DATABASE_URL` must be the direct connection, not a pooler (the server refuses `-pooler` hosts): RLS scope is per connection.
 6. Deploy the backend before the web app that switches signup on.
 
 ## Still needed before launch (spec §8)

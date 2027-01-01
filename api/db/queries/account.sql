@@ -25,8 +25,9 @@ VALUES ($1, $2, $3, now() + make_interval(secs => sqlc.arg(ttl_secs)::float8))
 RETURNING *;
 
 -- name: CountCodeAttempt :one
--- Counts one attempt against a live code before it is checked (so parallel
--- guesses cannot slip under the limit). No row when the code is used/expired.
+-- Counts one attempt against a live code before it is checked; the caller
+-- refuses to compare once the returned count is past the limit, so parallel
+-- guesses cannot slip under it. No row when the code is used/expired.
 UPDATE verification_codes
 SET attempts = attempts + 1
 WHERE id = $1 AND used_at IS NULL AND expires_at > now()

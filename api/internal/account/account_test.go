@@ -433,3 +433,60 @@ func mustUUID(t *testing.T, s string) uuid.UUID {
 	}
 	return id
 }
+
+// Parallel wrong guesses must not get more than the allowed attempts checked:
+// at most 4 come back INVALID, the rest TOO_MANY, and then even the right code
+// is refused.
+func TestParallelGuessesCannotPassTheLimit(t *testing.T) {
+	e := newEnv(t, nil, nil)
+	email := "g" + uniq() + "@example.com"
+	e.signup(t, email, mobile())
+	if _, err := e.h.RequestPasswordReset(context.Background(), connect.NewRequest(&restaurantv1.RequestPasswordResetRequest{Email: email})); err != nil {
+		t.Fatalf("RequestPasswordReset: %v", err)
+	}
+	code := e.mail.lastCode(email)
+	wrong := "000000"
+	if code == wrong {
+		wrong = "111111"
+	}
+	var (
+		mu      sync.Mutex
+		invalid int
+		wg      sync.WaitGroup
+	)
+	for range 40 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := e.h.ResetPassword(context.Background(), connect.NewRequest(&restaurantv1.ResetPasswordRequest{Email: email, Code: wrong, NewPassword: "guessed99"}))
+			if reason(err) == restaurantv1.ErrorReason_ERROR_REASON_INVALID {
+				mu.Lock()
+				invalid++
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	if invalid > 4 {
+		t.Fatalf("%d parallel guesses were checked (want at most 4 INVALID)", invalid)
+	}
+	_, err := e.h.ResetPassword(context.Background(), connect.NewRequest(&restaurantv1.ResetPasswordRequest{Email: email, Code: code, NewPassword: "right9999"}))
+	wantReason(t, err, restaurantv1.ErrorReason_ERROR_REASON_TOO_MANY, "")
+}
+
+// Signup is public: one address gets 5 signups an hour, then RATE_LIMITED.
+func TestSignupRateLimitedPerClient(t *testing.T) {
+	e := newEnv(t, nil, nil)
+	try := func() error {
+		req := connect.NewRequest(signupReq("rl"+uniq()+"@example.com", mobile()))
+		req.Header().Set("X-Forwarded-For", "203.0.113.7")
+		_, err := e.h.Signup(context.Background(), req)
+		return err
+	}
+	for i := range 5 {
+		if err := try(); err != nil {
+			t.Fatalf("signup %d: %v", i+1, err)
+		}
+	}
+	wantReason(t, try(), restaurantv1.ErrorReason_ERROR_REASON_RATE_LIMITED, "")
+}

@@ -16,10 +16,11 @@ type Handler struct {
 	svc       *Service
 	secure    bool // Secure flag on cookies (prod)
 	crossSite bool // SameSite=None; Secure
+	limit     *limiter
 }
 
 func NewHandler(svc *Service, secure, crossSite bool) *Handler {
-	return &Handler{svc: svc, secure: secure, crossSite: crossSite}
+	return &Handler{svc: svc, secure: secure, crossSite: crossSite, limit: newLimiter()}
 }
 
 var _ restaurantv1connect.AccountServiceHandler = (*Handler)(nil)
@@ -34,6 +35,9 @@ func respond[T any](h *Handler, l *Login, msg *T) *connect.Response[T] {
 }
 
 func (h *Handler) Signup(ctx context.Context, req *connect.Request[restaurantv1.SignupRequest]) (*connect.Response[restaurantv1.SignupResponse], error) {
+	if err := h.limit.check(req.Header(), req.Peer().Addr, "signup", signupsPerClient); err != nil {
+		return nil, err
+	}
 	l, err := h.svc.Signup(ctx, req.Msg)
 	if err != nil {
 		return nil, err
@@ -42,6 +46,9 @@ func (h *Handler) Signup(ctx context.Context, req *connect.Request[restaurantv1.
 }
 
 func (h *Handler) GoogleSignup(ctx context.Context, req *connect.Request[restaurantv1.GoogleSignupRequest]) (*connect.Response[restaurantv1.GoogleSignupResponse], error) {
+	if err := h.limit.check(req.Header(), req.Peer().Addr, "signup", signupsPerClient); err != nil {
+		return nil, err
+	}
 	l, err := h.svc.GoogleSignup(ctx, req.Msg)
 	if err != nil {
 		return nil, err
@@ -72,6 +79,9 @@ func (h *Handler) ResendCode(ctx context.Context, _ *connect.Request[restaurantv
 }
 
 func (h *Handler) RequestPasswordReset(ctx context.Context, req *connect.Request[restaurantv1.RequestPasswordResetRequest]) (*connect.Response[restaurantv1.RequestPasswordResetResponse], error) {
+	if err := h.limit.check(req.Header(), req.Peer().Addr, "reset", resetsPerClient); err != nil {
+		return nil, err
+	}
 	if err := h.svc.RequestPasswordReset(ctx, req.Msg.GetEmail()); err != nil {
 		return nil, err
 	}

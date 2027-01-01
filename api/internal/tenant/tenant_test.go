@@ -85,3 +85,38 @@ func TestNoTenantSeesNothing(t *testing.T) {
 		t.Fatal("app role could disable RLS")
 	}
 }
+
+// The balance views must obey row-level security like their tables: a context
+// with no restaurant sees no balances (a view normally runs with its owner's
+// rights, which skip RLS).
+func TestBalanceViewsObeyRLS(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("set TEST_DATABASE_URL")
+	}
+	scoped := dbtest.Ctx()
+	pool, err := db.New(scoped, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if err := db.RunMigrations(scoped, pool); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(scoped, "INSERT INTO suppliers (name, opening_balance_paisa) VALUES ($1, 5000)", "Leaky Supplies "+uuid.NewString()); err != nil {
+		t.Fatalf("supplier: %v", err)
+	}
+	if _, err := pool.Exec(scoped, "INSERT INTO customers (name) VALUES ($1)", "Leaky Customer "+uuid.NewString()); err != nil {
+		t.Fatalf("customer: %v", err)
+	}
+	plain := context.Background()
+	for _, view := range []string{"supplier_balances", "customer_balances"} {
+		var n int
+		if err := pool.QueryRow(plain, "SELECT count(*) FROM "+view).Scan(&n); err != nil {
+			t.Fatalf("count %s: %v", view, err)
+		}
+		if n != 0 {
+			t.Fatalf("no-tenant ctx sees %d rows of %s", n, view)
+		}
+	}
+}

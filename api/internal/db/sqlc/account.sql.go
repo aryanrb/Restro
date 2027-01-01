@@ -47,8 +47,9 @@ WHERE id = $1 AND used_at IS NULL AND expires_at > now()
 RETURNING id, email, purpose, code_hash, expires_at, attempts, used_at, created_at
 `
 
-// Counts one attempt against a live code before it is checked (so parallel
-// guesses cannot slip under the limit). No row when the code is used/expired.
+// Counts one attempt against a live code before it is checked; the caller
+// refuses to compare once the returned count is past the limit, so parallel
+// guesses cannot slip under it. No row when the code is used/expired.
 func (q *Queries) CountCodeAttempt(ctx context.Context, id uuid.UUID) (VerificationCode, error) {
 	row := q.db.QueryRow(ctx, countCodeAttempt, id)
 	var i VerificationCode
