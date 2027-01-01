@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -92,6 +93,22 @@ func ptextOpt(s string) pgtype.Text {
 }
 func puuid(id uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }
 
+// puuidOpt is NULL for uuid.Nil.
+func puuidOpt(id uuid.UUID) pgtype.UUID {
+	if id == uuid.Nil {
+		return pgtype.UUID{}
+	}
+	return puuid(id)
+}
+
+// sameRestaurant reports whether a nullable restaurant column is restaurant id.
+func sameRestaurant(col pgtype.UUID, id uuid.UUID) bool {
+	return col.Valid && uuid.UUID(col.Bytes) == id
+}
+
+// NormaliseEmail is how emails are stored and looked up: trimmed, lowercased.
+func NormaliseEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
+
 func auditJSON(v any) []byte { b, _ := json.Marshal(v); return b }
 
 func (s *Service) internal(where string, err error) *connecterr.Error {
@@ -101,26 +118,57 @@ func (s *Service) internal(where string, err error) *connecterr.Error {
 
 // ResolveActor is best-effort: it never errors, returning an empty-ish Actor when
 // the session/device can't be resolved (treated as logged out / un-enrolled).
+// A session acts for its restaurant with the user's membership role there; a
+// session whose user has no membership at that restaurant is treated as logged
+// out. Operator sessions have no restaurant. A device cookie from another
+// restaurant than the session's is ignored.
 func (s *Service) ResolveActor(ctx context.Context, sessionToken, deviceToken string) *Actor {
 	a := &Actor{}
 	if deviceToken != "" {
 		if d, err := s.q.GetDeviceByTokenHash(ctx, hashToken(deviceToken)); err == nil {
 			a.Device = &d
+			if d.RestaurantID.Valid {
+				a.RestaurantID = d.RestaurantID.Bytes
+			}
 		}
 	}
 	if sessionToken != "" {
 		if row, err := s.q.GetActiveSessionByTokenHash(ctx, hashToken(sessionToken)); err == nil {
 			u := row.User
-			a.User = &u
-			a.Token = sessionToken
+			var rid uuid.UUID
+			ok := false
+			switch {
+			case !row.Session.RestaurantID.Valid:
+				ok = u.Role == RoleOperator
+			case row.GrantRole != "":
+				rid, ok = row.Session.RestaurantID.Bytes, true
+				u.Role = row.GrantRole
+			}
+			if ok {
+				a.User, a.Token = &u, sessionToken
+				if a.Device != nil && !sameRestaurant(a.Device.RestaurantID, rid) {
+					a.Device = nil
+				}
+				a.RestaurantID = rid
+			}
 		}
+	}
+	if a.RestaurantID != uuid.Nil {
+		r, err := s.q.GetRestaurant(ctx, a.RestaurantID)
+		if err != nil {
+			s.log.Error("resolve actor restaurant", zap.Error(err))
+			return &Actor{}
+		}
+		a.Restaurant = &r
 	}
 	return a
 }
 
 // issueSession creates a session + a login audit row in one transaction and clears
 // any PIN-failure count. Returns the raw token (the handler sets the cookie).
-func (s *Service) issueSession(ctx context.Context, userID uuid.UUID, deviceID pgtype.UUID) (string, *connecterr.Error) {
+// The session belongs to the user's home restaurant (NULL for operators).
+func (s *Service) issueSession(ctx context.Context, u sqlc.User, deviceID pgtype.UUID) (string, *connecterr.Error) {
+	userID := u.ID
 	token, err := newToken()
 	if err != nil {
 		return "", s.internal("new token", err)
@@ -135,8 +183,9 @@ func (s *Service) issueSession(ctx context.Context, userID uuid.UUID, deviceID p
 	if _, err := q.CreateSession(ctx, sqlc.CreateSessionParams{
 		TokenHash: hashToken(token),
 		UserID:    userID,
-		DeviceID:  deviceID,
-		ExpiresAt: time.Now().Add(sessionTTL),
+		DeviceID:     deviceID,
+		ExpiresAt:    time.Now().Add(sessionTTL),
+		RestaurantID: u.RestaurantID,
 	}); err != nil {
 		return "", s.internal("create session", err)
 	}
@@ -154,14 +203,15 @@ func (s *Service) issueSession(ctx context.Context, userID uuid.UUID, deviceID p
 	return token, nil
 }
 
-// PasswordLogin validates username+password (owner/manager) and issues a session.
-func (s *Service) PasswordLogin(ctx context.Context, username, password string) (sqlc.User, string, error) {
-	u, err := s.q.GetUserByUsername(ctx, ptext(username))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return sqlc.User{}, "", connecterr.InvalidCredentials()
-	}
-	if err != nil {
-		return sqlc.User{}, "", s.internal("get user by username", err)
+// PasswordLogin validates an email or username + password and issues a session.
+// An identifier containing "@" is an email (one global identity, matched
+// case-insensitively). A username is unique only within a restaurant: it is
+// resolved within the enrolled device's restaurant, or, with no device, only when
+// exactly one restaurant has it. Every miss is INVALID_CREDENTIALS, with no hint.
+func (s *Service) PasswordLogin(ctx context.Context, identifier, password string) (sqlc.User, string, error) {
+	u, cerr := s.findPasswordUser(ctx, strings.TrimSpace(identifier))
+	if cerr != nil {
+		return sqlc.User{}, "", cerr
 	}
 	if !u.Active || !u.PasswordHash.Valid {
 		return sqlc.User{}, "", connecterr.InvalidCredentials()
@@ -173,11 +223,41 @@ func (s *Service) PasswordLogin(ctx context.Context, username, password string) 
 	if !ok {
 		return sqlc.User{}, "", connecterr.InvalidCredentials()
 	}
-	token, cerr := s.issueSession(ctx, u.ID, pgtype.UUID{})
+	token, cerr := s.issueSession(ctx, u, pgtype.UUID{})
 	if cerr != nil {
 		return sqlc.User{}, "", cerr
 	}
 	return u, token, nil
+}
+
+func (s *Service) findPasswordUser(ctx context.Context, ident string) (sqlc.User, *connecterr.Error) {
+	if strings.Contains(ident, "@") {
+		u, err := s.q.GetUserByEmail(ctx, NormaliseEmail(ident))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return sqlc.User{}, connecterr.InvalidCredentials()
+		}
+		if err != nil {
+			return sqlc.User{}, s.internal("get user by email", err)
+		}
+		return u, nil
+	}
+	users, err := s.q.GetUsersByUsername(ctx, ptext(ident))
+	if err != nil {
+		return sqlc.User{}, s.internal("get users by username", err)
+	}
+	if d := ActorFrom(ctx).Device; d != nil && d.RestaurantID.Valid {
+		kept := users[:0]
+		for _, u := range users {
+			if sameRestaurant(u.RestaurantID, d.RestaurantID.Bytes) {
+				kept = append(kept, u)
+			}
+		}
+		users = kept
+	}
+	if len(users) != 1 {
+		return sqlc.User{}, connecterr.InvalidCredentials()
+	}
+	return users[0], nil
 }
 
 // PinLogin validates a staff PIN on an enrolled shared device and issues a session.
@@ -192,6 +272,9 @@ func (s *Service) PinLogin(ctx context.Context, userID uuid.UUID, pin string, de
 	if err != nil {
 		return sqlc.User{}, "", s.internal("get user by id", err)
 	}
+	if !device.RestaurantID.Valid || !sameRestaurant(u.RestaurantID, device.RestaurantID.Bytes) {
+		return sqlc.User{}, "", connecterr.InvalidCredentials() // not this device's restaurant
+	}
 	if now := s.now(); pinLocked(u, now) {
 		return sqlc.User{}, "", pinLockedErr(u, now)
 	}
@@ -201,7 +284,7 @@ func (s *Service) PinLogin(ctx context.Context, userID uuid.UUID, pin string, de
 	if cerr := s.checkPin(ctx, u, pin, connecterr.InvalidCredentials()); cerr != nil {
 		return sqlc.User{}, "", cerr
 	}
-	token, cerr := s.issueSession(ctx, u.ID, puuid(device.ID))
+	token, cerr := s.issueSession(ctx, u, puuid(device.ID))
 	if cerr != nil {
 		return sqlc.User{}, "", cerr
 	}
@@ -289,7 +372,7 @@ func (s *Service) EnrollDevice(ctx context.Context, actor *Actor, label string) 
 	defer tx.Rollback(ctx)
 	q := s.q.WithTx(tx)
 
-	d, err := q.CreateDevice(ctx, sqlc.CreateDeviceParams{TokenHash: hashToken(token), Label: label})
+	d, err := q.CreateDevice(ctx, sqlc.CreateDeviceParams{TokenHash: hashToken(token), Label: label, RestaurantID: puuidOpt(actor.restaurant())})
 	if err != nil {
 		return sqlc.Device{}, "", s.internal("create device", err)
 	}
@@ -344,7 +427,10 @@ func (s *Service) ListPinUsers(ctx context.Context, device *sqlc.Device) ([]sqlc
 	if device == nil || !device.Shared {
 		return nil, connecterr.DeviceNotShared()
 	}
-	users, err := s.q.ListActiveUsers(ctx)
+	if !device.RestaurantID.Valid {
+		return nil, connecterr.DeviceNotShared()
+	}
+	users, err := s.q.ListActiveUsers(ctx, device.RestaurantID)
 	if err != nil {
 		return nil, s.internal("list active users", err)
 	}
@@ -373,6 +459,10 @@ func (s *Service) SaveStaff(ctx context.Context, actor *Actor, in StaffInput) (s
 		return sqlc.User{}, verr
 	}
 
+	rid := actor.restaurant()
+	if rid == uuid.Nil {
+		return sqlc.User{}, connecterr.NotAllowed("no restaurant")
+	}
 	editing := !in.isNew()
 	var existing sqlc.User
 	if editing {
@@ -381,7 +471,7 @@ func (s *Service) SaveStaff(ctx context.Context, actor *Actor, in StaffInput) (s
 			return sqlc.User{}, connecterr.Invalid("id", "invalid id")
 		}
 		existing, err = s.q.GetUserByID(ctx, id)
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !sameRestaurant(existing.RestaurantID, rid)) {
 			return sqlc.User{}, connecterr.NotFound("staff not found")
 		}
 		if err != nil {
@@ -399,7 +489,7 @@ func (s *Service) SaveStaff(ctx context.Context, actor *Actor, in StaffInput) (s
 	}
 	// The last active owner cannot be demoted or deactivated.
 	if editing && existing.Role == RoleOwner && existing.Active && (in.Role != RoleOwner || !in.Active) {
-		n, err := s.q.CountActiveOwners(ctx)
+		n, err := s.q.CountActiveOwners(ctx, puuid(rid))
 		if err != nil {
 			return sqlc.User{}, s.internal("count owners", err)
 		}
@@ -413,7 +503,7 @@ func (s *Service) SaveStaff(ctx context.Context, actor *Actor, in StaffInput) (s
 		username = in.Username
 	}
 	if username != "" {
-		if u, err := s.q.GetUserByUsername(ctx, ptext(username)); err == nil {
+		if u, err := s.q.GetUserByRestaurantUsername(ctx, sqlc.GetUserByRestaurantUsernameParams{RestaurantID: puuid(rid), Username: ptext(username)}); err == nil {
 			if !editing || u.ID != existing.ID {
 				return sqlc.User{}, connecterr.Duplicate("username", "username already taken")
 			}
@@ -469,6 +559,7 @@ func (s *Service) SaveStaff(ctx context.Context, actor *Actor, in StaffInput) (s
 		saved, err = q.CreateUser(ctx, sqlc.CreateUserParams{
 			Name: in.Name, Role: in.Role, Username: ptextOpt(username),
 			PasswordHash: passwordHash, PinHash: pinHash, Language: "en", Active: in.Active, Phone: phone,
+			RestaurantID: puuid(rid), // the membership row follows (users_sync_home_grant trigger, same tx)
 		})
 	}
 	if err != nil {
@@ -501,7 +592,7 @@ func (s *Service) ResetPin(ctx context.Context, actor *Actor, userID uuid.UUID, 
 		return connecterr.Invalid("pin", "PIN must be 4–6 digits")
 	}
 	target, err := s.q.GetUserByID(ctx, userID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !sameRestaurant(target.RestaurantID, actor.restaurant())) {
 		return connecterr.NotFound("staff not found")
 	}
 	if err != nil {
@@ -554,6 +645,9 @@ func (s *Service) VerifyManagerApproval(ctx context.Context, a ManagerApproval) 
 	if !u.Active || !isPrivileged(u.Role) || !u.PinHash.Valid {
 		return sqlc.User{}, connecterr.ManagerApprovalInvalid()
 	}
+	if rid := ActorFrom(ctx).restaurant(); rid != uuid.Nil && !sameRestaurant(u.RestaurantID, rid) {
+		return sqlc.User{}, connecterr.ManagerApprovalInvalid() // another restaurant's manager
+	}
 	if now := s.now(); pinLocked(u, now) {
 		return sqlc.User{}, pinLockedErr(u, now)
 	}
@@ -563,14 +657,19 @@ func (s *Service) VerifyManagerApproval(ctx context.Context, a ManagerApproval) 
 	return u, nil
 }
 
-// SeedOwner creates the first owner account, bypassing the actor/role checks. Used
-// by boot seeding and tests. No-op (returns the existing count) if any user exists.
+// SeedOwner creates the first owner of the oldest restaurant (the one migration
+// 021 folds the pre-existing deployment into), bypassing the actor/role checks.
+// Used by boot seeding and tests. No-op if that restaurant already has users.
 func (s *Service) SeedOwner(ctx context.Context, name, username, password, pin string) (created bool, err error) {
-	staff, err := s.q.ListStaff(ctx)
+	rest, err := s.q.FirstRestaurant(ctx)
 	if err != nil {
 		return false, err
 	}
-	if len(staff) > 0 {
+	n, err := s.q.CountRestaurantUsers(ctx, puuid(rest.ID))
+	if err != nil {
+		return false, err
+	}
+	if n > 0 {
 		return false, nil
 	}
 	ph, err := HashSecret(password)
@@ -581,9 +680,12 @@ func (s *Service) SeedOwner(ctx context.Context, name, username, password, pin s
 	if err != nil {
 		return false, err
 	}
+	// The OWNER membership is written by the users_sync_home_grant trigger in the
+	// same statement.
 	if _, err := s.q.CreateUser(ctx, sqlc.CreateUserParams{
 		Name: name, Role: RoleOwner, Username: ptext(username),
 		PasswordHash: ptext(ph), PinHash: ptext(pinH), Language: "en", Active: true,
+		RestaurantID: puuid(rest.ID),
 	}); err != nil {
 		return false, err
 	}

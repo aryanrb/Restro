@@ -14,20 +14,31 @@ import (
 )
 
 const countActiveOwners = `-- name: CountActiveOwners :one
-SELECT count(*) FROM users WHERE role = 'OWNER' AND active = true
+SELECT count(*) FROM users WHERE role = 'OWNER' AND active = true AND restaurant_id = $1
 `
 
-func (q *Queries) CountActiveOwners(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, countActiveOwners)
+func (q *Queries) CountActiveOwners(ctx context.Context, restaurantID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveOwners, restaurantID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countRestaurantUsers = `-- name: CountRestaurantUsers :one
+SELECT count(*) FROM users WHERE restaurant_id = $1
+`
+
+func (q *Queries) CountRestaurantUsers(ctx context.Context, restaurantID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countRestaurantUsers, restaurantID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
 }
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (name, role, username, password_hash, pin_hash, language, active, phone)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, name, role, username, password_hash, pin_hash, language, active, failed_pin_attempts, created_at, updated_at, pin_locked_until, pin_lockout_count, phone
+INSERT INTO users (name, role, username, password_hash, pin_hash, language, active, phone, email, restaurant_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING id, name, role, username, password_hash, pin_hash, language, active, failed_pin_attempts, created_at, updated_at, pin_locked_until, pin_lockout_count, phone, email, restaurant_id
 `
 
 type CreateUserParams struct {
@@ -39,6 +50,8 @@ type CreateUserParams struct {
 	Language     string      `json:"language"`
 	Active       bool        `json:"active"`
 	Phone        string      `json:"phone"`
+	Email        pgtype.Text `json:"email"`
+	RestaurantID pgtype.UUID `json:"restaurant_id"`
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
@@ -51,6 +64,8 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		arg.Language,
 		arg.Active,
 		arg.Phone,
+		arg.Email,
+		arg.RestaurantID,
 	)
 	var i User
 	err := row.Scan(
@@ -68,12 +83,43 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.PinLockedUntil,
 		&i.PinLockoutCount,
 		&i.Phone,
+		&i.Email,
+		&i.RestaurantID,
+	)
+	return i, err
+}
+
+const getUserByEmail = `-- name: GetUserByEmail :one
+SELECT id, name, role, username, password_hash, pin_hash, language, active, failed_pin_attempts, created_at, updated_at, pin_locked_until, pin_lockout_count, phone, email, restaurant_id FROM users WHERE lower(email) = lower($1::text)
+`
+
+// email is stored lowercased; the caller passes lower(trim(email)).
+func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
+	row := q.db.QueryRow(ctx, getUserByEmail, email)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Role,
+		&i.Username,
+		&i.PasswordHash,
+		&i.PinHash,
+		&i.Language,
+		&i.Active,
+		&i.FailedPinAttempts,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.PinLockedUntil,
+		&i.PinLockoutCount,
+		&i.Phone,
+		&i.Email,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, name, role, username, password_hash, pin_hash, language, active, failed_pin_attempts, created_at, updated_at, pin_locked_until, pin_lockout_count, phone FROM users WHERE id = $1
+SELECT id, name, role, username, password_hash, pin_hash, language, active, failed_pin_attempts, created_at, updated_at, pin_locked_until, pin_lockout_count, phone, email, restaurant_id FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
@@ -94,14 +140,51 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.PinLockedUntil,
 		&i.PinLockoutCount,
 		&i.Phone,
+		&i.Email,
+		&i.RestaurantID,
+	)
+	return i, err
+}
+
+const getUserByRestaurantUsername = `-- name: GetUserByRestaurantUsername :one
+SELECT id, name, role, username, password_hash, pin_hash, language, active, failed_pin_attempts, created_at, updated_at, pin_locked_until, pin_lockout_count, phone, email, restaurant_id FROM users WHERE restaurant_id = $1 AND username = $2
+`
+
+type GetUserByRestaurantUsernameParams struct {
+	RestaurantID pgtype.UUID `json:"restaurant_id"`
+	Username     pgtype.Text `json:"username"`
+}
+
+func (q *Queries) GetUserByRestaurantUsername(ctx context.Context, arg GetUserByRestaurantUsernameParams) (User, error) {
+	row := q.db.QueryRow(ctx, getUserByRestaurantUsername, arg.RestaurantID, arg.Username)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Role,
+		&i.Username,
+		&i.PasswordHash,
+		&i.PinHash,
+		&i.Language,
+		&i.Active,
+		&i.FailedPinAttempts,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.PinLockedUntil,
+		&i.PinLockoutCount,
+		&i.Phone,
+		&i.Email,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, name, role, username, password_hash, pin_hash, language, active, failed_pin_attempts, created_at, updated_at, pin_locked_until, pin_lockout_count, phone FROM users WHERE username = $1
+SELECT id, name, role, username, password_hash, pin_hash, language, active, failed_pin_attempts, created_at, updated_at, pin_locked_until, pin_lockout_count, phone, email, restaurant_id FROM users WHERE username = $1 ORDER BY created_at LIMIT 1
 `
 
+// Any restaurant; test fixtures only (one restaurant). Production uses the
+// restaurant-aware lookups below.
 func (q *Queries) GetUserByUsername(ctx context.Context, username pgtype.Text) (User, error) {
 	row := q.db.QueryRow(ctx, getUserByUsername, username)
 	var i User
@@ -120,44 +203,19 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username pgtype.Text) (
 		&i.PinLockedUntil,
 		&i.PinLockoutCount,
 		&i.Phone,
+		&i.Email,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
-const incrementPinFailure = `-- name: IncrementPinFailure :one
-UPDATE users SET failed_pin_attempts = failed_pin_attempts + 1, updated_at = now()
-WHERE id = $1
-RETURNING id, name, role, username, password_hash, pin_hash, language, active, failed_pin_attempts, created_at, updated_at, pin_locked_until, pin_lockout_count, phone
+const getUsersByUsername = `-- name: GetUsersByUsername :many
+SELECT id, name, role, username, password_hash, pin_hash, language, active, failed_pin_attempts, created_at, updated_at, pin_locked_until, pin_lockout_count, phone, email, restaurant_id FROM users WHERE username = $1 ORDER BY created_at
 `
 
-func (q *Queries) IncrementPinFailure(ctx context.Context, id uuid.UUID) (User, error) {
-	row := q.db.QueryRow(ctx, incrementPinFailure, id)
-	var i User
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Role,
-		&i.Username,
-		&i.PasswordHash,
-		&i.PinHash,
-		&i.Language,
-		&i.Active,
-		&i.FailedPinAttempts,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.PinLockedUntil,
-		&i.PinLockoutCount,
-		&i.Phone,
-	)
-	return i, err
-}
-
-const listActiveUsers = `-- name: ListActiveUsers :many
-SELECT id, name, role, username, password_hash, pin_hash, language, active, failed_pin_attempts, created_at, updated_at, pin_locked_until, pin_lockout_count, phone FROM users WHERE active = true ORDER BY name
-`
-
-func (q *Queries) ListActiveUsers(ctx context.Context) ([]User, error) {
-	rows, err := q.db.Query(ctx, listActiveUsers)
+// Every restaurant's user with this username (password login picks by device).
+func (q *Queries) GetUsersByUsername(ctx context.Context, username pgtype.Text) ([]User, error) {
+	rows, err := q.db.Query(ctx, getUsersByUsername, username)
 	if err != nil {
 		return nil, err
 	}
@@ -180,6 +238,79 @@ func (q *Queries) ListActiveUsers(ctx context.Context) ([]User, error) {
 			&i.PinLockedUntil,
 			&i.PinLockoutCount,
 			&i.Phone,
+			&i.Email,
+			&i.RestaurantID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const incrementPinFailure = `-- name: IncrementPinFailure :one
+UPDATE users SET failed_pin_attempts = failed_pin_attempts + 1, updated_at = now()
+WHERE id = $1
+RETURNING id, name, role, username, password_hash, pin_hash, language, active, failed_pin_attempts, created_at, updated_at, pin_locked_until, pin_lockout_count, phone, email, restaurant_id
+`
+
+func (q *Queries) IncrementPinFailure(ctx context.Context, id uuid.UUID) (User, error) {
+	row := q.db.QueryRow(ctx, incrementPinFailure, id)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Role,
+		&i.Username,
+		&i.PasswordHash,
+		&i.PinHash,
+		&i.Language,
+		&i.Active,
+		&i.FailedPinAttempts,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.PinLockedUntil,
+		&i.PinLockoutCount,
+		&i.Phone,
+		&i.Email,
+		&i.RestaurantID,
+	)
+	return i, err
+}
+
+const listActiveUsers = `-- name: ListActiveUsers :many
+SELECT id, name, role, username, password_hash, pin_hash, language, active, failed_pin_attempts, created_at, updated_at, pin_locked_until, pin_lockout_count, phone, email, restaurant_id FROM users WHERE active = true AND restaurant_id = $1 ORDER BY name
+`
+
+func (q *Queries) ListActiveUsers(ctx context.Context, restaurantID pgtype.UUID) ([]User, error) {
+	rows, err := q.db.Query(ctx, listActiveUsers, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []User{}
+	for rows.Next() {
+		var i User
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Role,
+			&i.Username,
+			&i.PasswordHash,
+			&i.PinHash,
+			&i.Language,
+			&i.Active,
+			&i.FailedPinAttempts,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.PinLockedUntil,
+			&i.PinLockoutCount,
+			&i.Phone,
+			&i.Email,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -192,7 +323,7 @@ func (q *Queries) ListActiveUsers(ctx context.Context) ([]User, error) {
 }
 
 const listStaff = `-- name: ListStaff :many
-SELECT id, name, role, username, password_hash, pin_hash, language, active, failed_pin_attempts, created_at, updated_at, pin_locked_until, pin_lockout_count, phone FROM users ORDER BY role, name
+SELECT id, name, role, username, password_hash, pin_hash, language, active, failed_pin_attempts, created_at, updated_at, pin_locked_until, pin_lockout_count, phone, email, restaurant_id FROM users ORDER BY role, name
 `
 
 func (q *Queries) ListStaff(ctx context.Context) ([]User, error) {
@@ -219,6 +350,8 @@ func (q *Queries) ListStaff(ctx context.Context) ([]User, error) {
 			&i.PinLockedUntil,
 			&i.PinLockoutCount,
 			&i.Phone,
+			&i.Email,
+			&i.RestaurantID,
 		); err != nil {
 			return nil, err
 		}
@@ -245,7 +378,7 @@ UPDATE users SET
 WHERE id = $4
   AND ((pin_locked_until IS NULL AND failed_pin_attempts < $1::int)
        OR pin_locked_until <= $2::timestamptz)
-RETURNING id, name, role, username, password_hash, pin_hash, language, active, failed_pin_attempts, created_at, updated_at, pin_locked_until, pin_lockout_count, phone
+RETURNING id, name, role, username, password_hash, pin_hash, language, active, failed_pin_attempts, created_at, updated_at, pin_locked_until, pin_lockout_count, phone, email, restaurant_id
 `
 
 type ReservePinAttemptParams struct {
@@ -286,6 +419,8 @@ func (q *Queries) ReservePinAttempt(ctx context.Context, arg ReservePinAttemptPa
 		&i.PinLockedUntil,
 		&i.PinLockoutCount,
 		&i.Phone,
+		&i.Email,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -304,7 +439,7 @@ func (q *Queries) ResetPinFailures(ctx context.Context, id uuid.UUID) error {
 }
 
 const setUserLanguage = `-- name: SetUserLanguage :one
-UPDATE users SET language = $2, updated_at = now() WHERE id = $1 RETURNING id, name, role, username, password_hash, pin_hash, language, active, failed_pin_attempts, created_at, updated_at, pin_locked_until, pin_lockout_count, phone
+UPDATE users SET language = $2, updated_at = now() WHERE id = $1 RETURNING id, name, role, username, password_hash, pin_hash, language, active, failed_pin_attempts, created_at, updated_at, pin_locked_until, pin_lockout_count, phone, email, restaurant_id
 `
 
 type SetUserLanguageParams struct {
@@ -330,6 +465,8 @@ func (q *Queries) SetUserLanguage(ctx context.Context, arg SetUserLanguageParams
 		&i.PinLockedUntil,
 		&i.PinLockoutCount,
 		&i.Phone,
+		&i.Email,
+		&i.RestaurantID,
 	)
 	return i, err
 }
@@ -355,7 +492,7 @@ const updateUser = `-- name: UpdateUser :one
 UPDATE users
 SET name = $2, role = $3, username = $4, password_hash = $5, pin_hash = $6, active = $7, phone = $8, updated_at = now()
 WHERE id = $1
-RETURNING id, name, role, username, password_hash, pin_hash, language, active, failed_pin_attempts, created_at, updated_at, pin_locked_until, pin_lockout_count, phone
+RETURNING id, name, role, username, password_hash, pin_hash, language, active, failed_pin_attempts, created_at, updated_at, pin_locked_until, pin_lockout_count, phone, email, restaurant_id
 `
 
 type UpdateUserParams struct {
@@ -396,6 +533,8 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, e
 		&i.PinLockedUntil,
 		&i.PinLockoutCount,
 		&i.Phone,
+		&i.Email,
+		&i.RestaurantID,
 	)
 	return i, err
 }

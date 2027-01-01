@@ -30,11 +30,18 @@ message Device {
 message Session {
   optional User user = 1;
   Device device = 2;
+  // The restaurant the session (or, logged out, the enrolled device) acts for.
+  // Empty for Restro operators and for un-enrolled, logged-out browsers.
+  string restaurant_id = 3;
+  string restaurant_name = 4;
 }
 
 message GetSessionRequest {}
 
 message PasswordLoginRequest {
+  // An email address (owners/managers; one global login identity, case-insensitive)
+  // or a username, which is unique only within a restaurant and is resolved by the
+  // enrolled device's restaurant (or, with no device, only when unambiguous).
   string username = 1 [(buf.validate.field).string.min_len = 1];
   string password = 2 [(buf.validate.field).string.min_len = 1];
 }

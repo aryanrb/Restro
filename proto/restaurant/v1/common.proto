@@ -17,6 +17,7 @@ enum Role {
   ROLE_CASHIER = 3;
   ROLE_WAITER = 4;
   ROLE_KITCHEN = 5;
+  ROLE_OPERATOR = 6; // Restro staff (console); belongs to no restaurant
 }
 
 // UI language. Maps to the web "en"/"ne" union in the Connect adapter.
@@ -104,6 +105,12 @@ enum ErrorReason {
   ERROR_REASON_TOO_MANY_PENDING = 39;   // the table already has 3 guest orders waiting (failed_precondition)
   ERROR_REASON_RATE_LIMITED = 40;       // too many guest submits/calls from this table or address (resource_exhausted)
   ERROR_REASON_ALREADY_HANDLED = 41;    // the guest request was already accepted/rejected/done; message = who handled it (failed_precondition)
+
+  // Signup and subscription.
+  ERROR_REASON_ALREADY_USED_TRIAL = 42;  // failed_precondition: this email/mobile/Google account already had a trial
+  ERROR_REASON_SUBSCRIPTION_PAUSED = 43; // failed_precondition: order and billing RPCs on a PAUSED restaurant
+  ERROR_REASON_TOO_SOON = 44;            // resource_exhausted: resend/reset code asked again too early
+  ERROR_REASON_TOO_MANY = 45;            // resource_exhausted: too many wrong codes or attempts
 }
 
 // Carried as a google.rpc-style error detail on every non-OK response.

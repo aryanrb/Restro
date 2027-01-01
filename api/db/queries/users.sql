@@ -2,20 +2,36 @@
 SELECT * FROM users WHERE id = $1;
 
 -- name: GetUserByUsername :one
-SELECT * FROM users WHERE username = $1;
+-- Any restaurant; test fixtures only (one restaurant). Production uses the
+-- restaurant-aware lookups below.
+SELECT * FROM users WHERE username = $1 ORDER BY created_at LIMIT 1;
+
+-- name: GetUsersByUsername :many
+-- Every restaurant's user with this username (password login picks by device).
+SELECT * FROM users WHERE username = $1 ORDER BY created_at;
+
+-- name: GetUserByRestaurantUsername :one
+SELECT * FROM users WHERE restaurant_id = $1 AND username = $2;
+
+-- name: GetUserByEmail :one
+-- email is stored lowercased; the caller passes lower(trim(email)).
+SELECT * FROM users WHERE lower(email) = lower(sqlc.arg(email)::text);
 
 -- name: ListActiveUsers :many
-SELECT * FROM users WHERE active = true ORDER BY name;
+SELECT * FROM users WHERE active = true AND restaurant_id = $1 ORDER BY name;
 
 -- name: ListStaff :many
 SELECT * FROM users ORDER BY role, name;
 
 -- name: CountActiveOwners :one
-SELECT count(*) FROM users WHERE role = 'OWNER' AND active = true;
+SELECT count(*) FROM users WHERE role = 'OWNER' AND active = true AND restaurant_id = $1;
+
+-- name: CountRestaurantUsers :one
+SELECT count(*) FROM users WHERE restaurant_id = $1;
 
 -- name: CreateUser :one
-INSERT INTO users (name, role, username, password_hash, pin_hash, language, active, phone)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO users (name, role, username, password_hash, pin_hash, language, active, phone, email, restaurant_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, sqlc.narg(email), sqlc.narg(restaurant_id))
 RETURNING *;
 
 -- name: UpdateUser :one

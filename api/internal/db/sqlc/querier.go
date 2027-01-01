@@ -111,7 +111,7 @@ type Querier interface {
 	CloseOrder(ctx context.Context, id uuid.UUID) (int64, error)
 	// The opening note is kept; the close-out note goes in closing_note.
 	CloseShift(ctx context.Context, arg CloseShiftParams) (Shift, error)
-	CountActiveOwners(ctx context.Context) (int64, error)
+	CountActiveOwners(ctx context.Context, restaurantID pgtype.UUID) (int64, error)
 	// --- pushes ---
 	CountDayAlertPushes(ctx context.Context, arg CountDayAlertPushesParams) (int32, error)
 	CountItemsInCategory(ctx context.Context, categoryID uuid.UUID) (int64, error)
@@ -121,6 +121,7 @@ type Querier interface {
 	CountOpenTables(ctx context.Context) (int32, error)
 	CountPendingGuestOrders(ctx context.Context, tableID uuid.UUID) (int64, error)
 	CountPurchaseReturns(ctx context.Context, purchaseID uuid.UUID) (int32, error)
+	CountRestaurantUsers(ctx context.Context, restaurantID pgtype.UUID) (int64, error)
 	CountStations(ctx context.Context) (int64, error)
 	CountTablesInArea(ctx context.Context, areaID uuid.UUID) (int64, error)
 	CountTodayDiscounts(ctx context.Context, adDatetime time.Time) (int32, error)
@@ -157,10 +158,12 @@ type Querier interface {
 	// sent_at is stamped when the line is created already SENT (one-step add+send).
 	CreateOrderItem(ctx context.Context, arg CreateOrderItemParams) (OrderItem, error)
 	CreateOrderItemModifier(ctx context.Context, arg CreateOrderItemModifierParams) error
+	CreateOrganisation(ctx context.Context, name string) (Organisation, error)
 	CreatePayment(ctx context.Context, arg CreatePaymentParams) (Payment, error)
 	CreateRepayment(ctx context.Context, arg CreateRepaymentParams) (uuid.UUID, error)
 	// A voided repayment from a closed shift, counted back in the voider's open shift.
 	CreateRepaymentAdjustment(ctx context.Context, arg CreateRepaymentAdjustmentParams) error
+	CreateRestaurant(ctx context.Context, arg CreateRestaurantParams) (Restaurant, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
 	CreateStation(ctx context.Context, arg CreateStationParams) (Station, error)
 	CreateStockCount(ctx context.Context, arg CreateStockCountParams) (StockCount, error)
@@ -206,6 +209,12 @@ type Querier interface {
 	ExtendReservationHold(ctx context.Context, arg ExtendReservationHoldParams) error
 	// A BOOKED booking (other than exclude_id) holding one of the tables in an overlapping window.
 	FindReservationClash(ctx context.Context, arg FindReservationClashParams) (uuid.UUID, error)
+	// Organisation / restaurant hierarchy and staff memberships (multi-tenancy).
+	// Ported from Aryan's Stage 4 chunk 1 (backend-alignment @ 2793a3a).
+	// The oldest restaurant: the pre-existing deployment folded in by migration 021.
+	FirstRestaurant(ctx context.Context) (Restaurant, error)
+	// grant_role is the user's membership role at the session's restaurant (''
+	// when there is none, or for operator sessions, which have no restaurant).
 	GetActiveSessionByTokenHash(ctx context.Context, tokenHash string) (GetActiveSessionByTokenHashRow, error)
 	GetAlert(ctx context.Context, id uuid.UUID) (Alert, error)
 	// --- config ---
@@ -250,8 +259,10 @@ type Querier interface {
 	// Reservations (table bookings). Business rules live in internal/reservations.
 	GetReservationSettings(ctx context.Context) (ReservationSetting, error)
 	GetReservationView(ctx context.Context, id uuid.UUID) (GetReservationViewRow, error)
+	GetRestaurant(ctx context.Context, id uuid.UUID) (Restaurant, error)
 	GetSettings(ctx context.Context) (Setting, error)
 	GetShift(ctx context.Context, id uuid.UUID) (Shift, error)
+	GetStaffGrant(ctx context.Context, arg GetStaffGrantParams) (RestaurantStaff, error)
 	GetStation(ctx context.Context, id uuid.UUID) (Station, error)
 	GetStockCount(ctx context.Context, id uuid.UUID) (StockCount, error)
 	GetStockCountForUpdate(ctx context.Context, id uuid.UUID) (StockCount, error)
@@ -259,9 +270,16 @@ type Querier interface {
 	GetSupplierPaymentRow(ctx context.Context, id uuid.UUID) (GetSupplierPaymentRowRow, error)
 	GetSupplierWithBalance(ctx context.Context, id uuid.UUID) (GetSupplierWithBalanceRow, error)
 	GetTable(ctx context.Context, id uuid.UUID) (DiningTable, error)
+	// email is stored lowercased; the caller passes lower(trim(email)).
+	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
+	GetUserByRestaurantUsername(ctx context.Context, arg GetUserByRestaurantUsernameParams) (User, error)
+	// Any restaurant; test fixtures only (one restaurant). Production uses the
+	// restaurant-aware lookups below.
 	GetUserByUsername(ctx context.Context, username pgtype.Text) (User, error)
 	GetUserName(ctx context.Context, id uuid.UUID) (string, error)
+	// Every restaurant's user with this username (password login picks by device).
+	GetUsersByUsername(ctx context.Context, username pgtype.Text) ([]User, error)
 	GetVariant(ctx context.Context, id uuid.UUID) (ItemVariant, error)
 	// Waste ----------------------------------------------------------------------
 	GetWasteByRequestID(ctx context.Context, requestID uuid.UUID) (WasteEntry, error)
@@ -298,7 +316,7 @@ type Querier interface {
 	InventoryItemIDsWithMovements(ctx context.Context) ([]uuid.UUID, error)
 	KdsSetItemsStatus(ctx context.Context, arg KdsSetItemsStatusParams) error
 	LastSupplierPaymentAt(ctx context.Context, supplierID uuid.UUID) (time.Time, error)
-	ListActiveUsers(ctx context.Context) ([]User, error)
+	ListActiveUsers(ctx context.Context, restaurantID pgtype.UUID) ([]User, error)
 	// The latest 30 for a viewer (null = owner: everything), oldest first.
 	ListAlertPushes(ctx context.Context, viewer pgtype.UUID) ([]AlertPush, error)
 	// hide_for: a manager recipient (never sees alerts they are involved in); null = owner.
@@ -381,6 +399,8 @@ type Querier interface {
 	// Newest first, voided included.
 	ListRepaymentDetails(ctx context.Context, customerID uuid.UUID) ([]ListRepaymentDetailsRow, error)
 	ListReservationsBetween(ctx context.Context, arg ListReservationsBetweenParams) ([]ListReservationsBetweenRow, error)
+	// Restaurants a user may work at, via their memberships.
+	ListRestaurantsForUser(ctx context.Context, userID uuid.UUID) ([]Restaurant, error)
 	// A row is either a cancelled bill's payment (invoice fields set) or a voided
 	// repayment (repayment_id + repayment_number set).
 	ListShiftAdjustments(ctx context.Context, shiftID uuid.UUID) ([]ListShiftAdjustmentsRow, error)
@@ -652,6 +672,7 @@ type Querier interface {
 	UpsertItemPurchaseSettings(ctx context.Context, arg UpsertItemPurchaseSettingsParams) (ItemPurchaseSetting, error)
 	// A device re-subscribing (or now used by another user) replaces its row.
 	UpsertPushSubscription(ctx context.Context, arg UpsertPushSubscriptionParams) (PushSubscription, error)
+	UpsertStaffGrant(ctx context.Context, arg UpsertStaffGrantParams) error
 	VariantHasOwnRecipe(ctx context.Context, variantID uuid.UUID) (bool, error)
 	VoidOrderItem(ctx context.Context, arg VoidOrderItemParams) error
 	VoidPurchase(ctx context.Context, arg VoidPurchaseParams) error

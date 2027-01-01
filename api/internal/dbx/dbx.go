@@ -23,6 +23,18 @@ func TextOpt(s string) pgtype.Text {
 	return Text(s)
 }
 
+// FirstRestaurantID is the oldest restaurant (the one migration 021 folds the
+// pre-existing deployment into), as a nullable column value. For test fixtures
+// that insert users directly; production code carries the restaurant on the actor.
+// Returns NULL on error, which surfaces as a check violation at the insert.
+func FirstRestaurantID(ctx context.Context, q *sqlc.Queries) pgtype.UUID {
+	r, err := q.FirstRestaurant(ctx)
+	if err != nil {
+		return pgtype.UUID{}
+	}
+	return UUID(r.ID)
+}
+
 func UUID(id uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }
 
 // UUIDOpt is NULL when id is the zero UUID.

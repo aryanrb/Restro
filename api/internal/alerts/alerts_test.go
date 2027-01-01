@@ -137,7 +137,7 @@ func newFixture(t *testing.T) *fixture {
 		return tb.ID
 	}
 	f.t1, f.t2, f.t3 = mkTable("T1"), mkTable("T2"), mkTable("T3")
-	f.device, err = q.CreateDevice(ctx, sqlc.CreateDeviceParams{TokenHash: "counter-" + uuid.NewString(), Label: "Counter"})
+	f.device, err = q.CreateDevice(ctx, sqlc.CreateDeviceParams{TokenHash: "counter-" + uuid.NewString(), Label: "Counter", RestaurantID: dbx.FirstRestaurantID(ctx, q)})
 	f.must(err)
 	return f
 }
@@ -156,7 +156,7 @@ func (f *fixture) newUser(name, role, pin string) uuid.UUID {
 	pinHash, err := auth.HashSecret(pin)
 	f.must(err)
 	username := "u-" + uuid.NewString()[:8]
-	u, err := f.q.CreateUser(context.Background(), sqlc.CreateUserParams{
+	u, err := f.q.CreateUser(context.Background(), sqlc.CreateUserParams{RestaurantID: dbx.FirstRestaurantID(context.Background(), f.q),
 		Name: name, Role: role, Username: dbx.Text(username), PasswordHash: dbx.Text(hash), PinHash: dbx.Text(pinHash), Language: "en", Active: true,
 	})
 	f.must(err)

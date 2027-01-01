@@ -18,7 +18,7 @@ Builds on Aryan's unmerged Stage 4 chunk 1 (`origin/backend-alignment` @ 2793a3a
 
 Resume rule: a task is done only when its box is ticked here **and** its commit is on `feat/multi-tenancy`. Start at the first unticked task. Tasks 5–8 may run in parallel once Task 4 is ticked.
 
-- [ ] Task 1 — Tenancy foundation (orgs, restaurants, memberships, email identity)
+- [x] Task 1 — Tenancy foundation (orgs, restaurants, memberships, email identity)
 - [ ] Task 2 — `restaurant_id` on every per-restaurant table
 - [ ] Task 3 — Request scoping + row-level security + realtime/background scoping
 - [ ] Task 4 — Contracts and schema for the four signup services (skeletons)
@@ -304,3 +304,10 @@ Repo: `restaurant-management` (branch `feat/signup-backend`), dir `web/`.
 ## Rulings log
 
 (append here while executing)
+
+- Task 1: Ruling: password login by **username** is kept alongside email (resolved within the enrolled device's restaurant, or only when exactly one restaurant has that username), although spec §5.9 says "no password login by username" — the pre-existing restaurant's owner/managers have no email yet, and every Go fixture plus the web real-server suite log in by username — cost if wrong: drop the username branch of `findPasswordUser` once owners have emails (one function).
+- Task 1: Ruling: operators stay rows in `users` (role OPERATOR, `restaurant_id IS NULL`, no membership, session without restaurant) as the plan says, not a separate table as spec §5.9 suggests — same isolation (no restaurant, reachable only unscoped once RLS lands) with far less code — cost if wrong: move operator rows to their own table in Task 8 and adjust `ResolveActor`.
+- Task 1: Ruling: the home-restaurant membership (`restaurant_staff`) is kept in step with `users.role`/`users.restaurant_id` by an AFTER INSERT/UPDATE trigger (`users_sync_home_grant`) rather than explicit `UpsertStaffGrant` calls in SaveStaff/SeedOwner — same statement so same tx, and every existing fixture that inserts users directly gets a membership for free — cost if wrong: replace the trigger with explicit calls (3 call sites).
+- Task 1: Ruling: `TestExistingDataFoldsIntoDefaultRestaurant` checks "the oldest restaurant is the folded-in default (verified, trial ~100 years) and its users have memberships", not "exactly 1 restaurant" — fixtures never truncate `restaurants` and tests create extra restaurants, so the count is not stable on a shared test DB — cost if wrong: none for production.
+- Task 1: Ruling: a logged-out request from an enrolled device acts for the device's restaurant (Actor.RestaurantID), and a device cookie from a different restaurant than the session's is ignored — needed so PIN-login screens (ListPinUsers/PinLogin) scope by device, and so a manager logging in by email on another restaurant's device never mixes restaurants — cost if wrong: small, in `ResolveActor`.
+- Task 1: Ruling: an email field in the staff editor (spec §5.1 "asks for an email when a manager needs remote access") is not added yet — no proto field in this plan's Task 1 interfaces; emails are set by signup/seed — cost if wrong: a follow-up adds `email` to StaffInput/SaveStaff.

@@ -102,7 +102,7 @@ func (f *fixture) as(role string) context.Context {
 	f.t.Helper()
 	ctx := context.Background()
 	username := "u-" + uuid.NewString()[:8]
-	if _, err := f.q.CreateUser(ctx, sqlc.CreateUserParams{
+	if _, err := f.q.CreateUser(ctx, sqlc.CreateUserParams{RestaurantID: dbx.FirstRestaurantID(ctx, f.q),
 		Name: role, Role: role, Username: dbx.Text(username), PasswordHash: dbx.Text(f.pwHash), Language: "en", Active: true,
 	}); err != nil {
 		f.t.Fatalf("create user: %v", err)

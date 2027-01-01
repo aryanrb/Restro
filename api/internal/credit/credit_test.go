@@ -111,7 +111,7 @@ func (f *fixture) user(name, role, pin string) (context.Context, uuid.UUID) {
 		f.t.Fatal(err)
 	}
 	username := "u-" + uuid.NewString()[:8]
-	u, err := sqlc.New(f.pool).CreateUser(ctx, sqlc.CreateUserParams{
+	u, err := sqlc.New(f.pool).CreateUser(ctx, sqlc.CreateUserParams{RestaurantID: dbx.FirstRestaurantID(ctx, sqlc.New(f.pool)),
 		Name: name, Role: role, Username: dbx.Text(username), PasswordHash: dbx.Text(hash), PinHash: dbx.Text(pinHash), Language: "en", Active: true,
 	})
 	if err != nil {

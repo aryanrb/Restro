@@ -14,16 +14,17 @@ import (
 )
 
 const createDevice = `-- name: CreateDevice :one
-INSERT INTO devices (token_hash, label, shared) VALUES ($1, $2, true) RETURNING id, token_hash, label, shared, created_at
+INSERT INTO devices (token_hash, label, shared, restaurant_id) VALUES ($1, $2, true, $3) RETURNING id, token_hash, label, shared, created_at, restaurant_id
 `
 
 type CreateDeviceParams struct {
-	TokenHash string `json:"token_hash"`
-	Label     string `json:"label"`
+	TokenHash    string      `json:"token_hash"`
+	Label        string      `json:"label"`
+	RestaurantID pgtype.UUID `json:"restaurant_id"`
 }
 
 func (q *Queries) CreateDevice(ctx context.Context, arg CreateDeviceParams) (Device, error) {
-	row := q.db.QueryRow(ctx, createDevice, arg.TokenHash, arg.Label)
+	row := q.db.QueryRow(ctx, createDevice, arg.TokenHash, arg.Label, arg.RestaurantID)
 	var i Device
 	err := row.Scan(
 		&i.ID,
@@ -31,21 +32,23 @@ func (q *Queries) CreateDevice(ctx context.Context, arg CreateDeviceParams) (Dev
 		&i.Label,
 		&i.Shared,
 		&i.CreatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const createSession = `-- name: CreateSession :one
-INSERT INTO sessions (token_hash, user_id, device_id, expires_at)
-VALUES ($1, $2, $3, $4)
-RETURNING id, token_hash, user_id, device_id, expires_at, created_at, revoked_at
+INSERT INTO sessions (token_hash, user_id, device_id, expires_at, restaurant_id)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, token_hash, user_id, device_id, expires_at, created_at, revoked_at, restaurant_id
 `
 
 type CreateSessionParams struct {
-	TokenHash string      `json:"token_hash"`
-	UserID    uuid.UUID   `json:"user_id"`
-	DeviceID  pgtype.UUID `json:"device_id"`
-	ExpiresAt time.Time   `json:"expires_at"`
+	TokenHash    string      `json:"token_hash"`
+	UserID       uuid.UUID   `json:"user_id"`
+	DeviceID     pgtype.UUID `json:"device_id"`
+	ExpiresAt    time.Time   `json:"expires_at"`
+	RestaurantID pgtype.UUID `json:"restaurant_id"`
 }
 
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error) {
@@ -54,6 +57,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 		arg.UserID,
 		arg.DeviceID,
 		arg.ExpiresAt,
+		arg.RestaurantID,
 	)
 	var i Session
 	err := row.Scan(
@@ -64,24 +68,29 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 		&i.ExpiresAt,
 		&i.CreatedAt,
 		&i.RevokedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }
 
 const getActiveSessionByTokenHash = `-- name: GetActiveSessionByTokenHash :one
-SELECT sessions.id, sessions.token_hash, sessions.user_id, sessions.device_id, sessions.expires_at, sessions.created_at, sessions.revoked_at, users.id, users.name, users.role, users.username, users.password_hash, users.pin_hash, users.language, users.active, users.failed_pin_attempts, users.created_at, users.updated_at, users.pin_locked_until, users.pin_lockout_count, users.phone
+SELECT sessions.id, sessions.token_hash, sessions.user_id, sessions.device_id, sessions.expires_at, sessions.created_at, sessions.revoked_at, sessions.restaurant_id, users.id, users.name, users.role, users.username, users.password_hash, users.pin_hash, users.language, users.active, users.failed_pin_attempts, users.created_at, users.updated_at, users.pin_locked_until, users.pin_lockout_count, users.phone, users.email, users.restaurant_id, COALESCE(rs.role, '')::text AS grant_role
 FROM sessions
 JOIN users ON users.id = sessions.user_id
+LEFT JOIN restaurant_staff rs ON rs.user_id = sessions.user_id AND rs.restaurant_id = sessions.restaurant_id
 WHERE sessions.token_hash = $1
   AND sessions.revoked_at IS NULL
   AND sessions.expires_at > now()
 `
 
 type GetActiveSessionByTokenHashRow struct {
-	Session Session `json:"session"`
-	User    User    `json:"user"`
+	Session   Session `json:"session"`
+	User      User    `json:"user"`
+	GrantRole string  `json:"grant_role"`
 }
 
+// grant_role is the user's membership role at the session's restaurant (”
+// when there is none, or for operator sessions, which have no restaurant).
 func (q *Queries) GetActiveSessionByTokenHash(ctx context.Context, tokenHash string) (GetActiveSessionByTokenHashRow, error) {
 	row := q.db.QueryRow(ctx, getActiveSessionByTokenHash, tokenHash)
 	var i GetActiveSessionByTokenHashRow
@@ -93,6 +102,7 @@ func (q *Queries) GetActiveSessionByTokenHash(ctx context.Context, tokenHash str
 		&i.Session.ExpiresAt,
 		&i.Session.CreatedAt,
 		&i.Session.RevokedAt,
+		&i.Session.RestaurantID,
 		&i.User.ID,
 		&i.User.Name,
 		&i.User.Role,
@@ -107,12 +117,15 @@ func (q *Queries) GetActiveSessionByTokenHash(ctx context.Context, tokenHash str
 		&i.User.PinLockedUntil,
 		&i.User.PinLockoutCount,
 		&i.User.Phone,
+		&i.User.Email,
+		&i.User.RestaurantID,
+		&i.GrantRole,
 	)
 	return i, err
 }
 
 const getDeviceByTokenHash = `-- name: GetDeviceByTokenHash :one
-SELECT id, token_hash, label, shared, created_at FROM devices WHERE token_hash = $1
+SELECT id, token_hash, label, shared, created_at, restaurant_id FROM devices WHERE token_hash = $1
 `
 
 func (q *Queries) GetDeviceByTokenHash(ctx context.Context, tokenHash string) (Device, error) {
@@ -124,6 +137,7 @@ func (q *Queries) GetDeviceByTokenHash(ctx context.Context, tokenHash string) (D
 		&i.Label,
 		&i.Shared,
 		&i.CreatedAt,
+		&i.RestaurantID,
 	)
 	return i, err
 }

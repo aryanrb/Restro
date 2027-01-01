@@ -21,7 +21,7 @@ func (s *Service) Interceptor() connect.UnaryInterceptorFunc {
 			}
 			deviceTok := headerCookie(h, deviceCookie)
 			actor := s.ResolveActor(ctx, sessionTok, deviceTok)
-			return next(withActor(ctx, actor), req)
+			return next(WithActor(ctx, actor), req)
 		}
 	}
 }

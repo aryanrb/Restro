@@ -116,7 +116,7 @@ func (f *fixture) user(role string) context.Context {
 	hash, err := auth.HashSecret("secret123")
 	must(f.t, err)
 	username := "u-" + uuid.NewString()[:8]
-	_, err = f.q.CreateUser(ctx, sqlc.CreateUserParams{
+	_, err = f.q.CreateUser(ctx, sqlc.CreateUserParams{RestaurantID: dbx.FirstRestaurantID(ctx, f.q),
 		Name: role + " user", Role: role, Username: dbx.Text(username), PasswordHash: dbx.Text(hash), Language: "en", Active: true,
 	})
 	must(f.t, err)

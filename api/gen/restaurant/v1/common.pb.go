@@ -31,6 +31,7 @@ const (
 	Role_ROLE_CASHIER     Role = 3
 	Role_ROLE_WAITER      Role = 4
 	Role_ROLE_KITCHEN     Role = 5
+	Role_ROLE_OPERATOR    Role = 6 // Restro staff (console); belongs to no restaurant
 )
 
 // Enum value maps for Role.
@@ -42,6 +43,7 @@ var (
 		3: "ROLE_CASHIER",
 		4: "ROLE_WAITER",
 		5: "ROLE_KITCHEN",
+		6: "ROLE_OPERATOR",
 	}
 	Role_value = map[string]int32{
 		"ROLE_UNSPECIFIED": 0,
@@ -50,6 +52,7 @@ var (
 		"ROLE_CASHIER":     3,
 		"ROLE_WAITER":      4,
 		"ROLE_KITCHEN":     5,
+		"ROLE_OPERATOR":    6,
 	}
 )
 
@@ -248,6 +251,11 @@ const (
 	ErrorReason_ERROR_REASON_TOO_MANY_PENDING   ErrorReason = 39 // the table already has 3 guest orders waiting (failed_precondition)
 	ErrorReason_ERROR_REASON_RATE_LIMITED       ErrorReason = 40 // too many guest submits/calls from this table or address (resource_exhausted)
 	ErrorReason_ERROR_REASON_ALREADY_HANDLED    ErrorReason = 41 // the guest request was already accepted/rejected/done; message = who handled it (failed_precondition)
+	// Signup and subscription.
+	ErrorReason_ERROR_REASON_ALREADY_USED_TRIAL  ErrorReason = 42 // failed_precondition: this email/mobile/Google account already had a trial
+	ErrorReason_ERROR_REASON_SUBSCRIPTION_PAUSED ErrorReason = 43 // failed_precondition: order and billing RPCs on a PAUSED restaurant
+	ErrorReason_ERROR_REASON_TOO_SOON            ErrorReason = 44 // resource_exhausted: resend/reset code asked again too early
+	ErrorReason_ERROR_REASON_TOO_MANY            ErrorReason = 45 // resource_exhausted: too many wrong codes or attempts
 )
 
 // Enum value maps for ErrorReason.
@@ -293,6 +301,10 @@ var (
 		39: "ERROR_REASON_TOO_MANY_PENDING",
 		40: "ERROR_REASON_RATE_LIMITED",
 		41: "ERROR_REASON_ALREADY_HANDLED",
+		42: "ERROR_REASON_ALREADY_USED_TRIAL",
+		43: "ERROR_REASON_SUBSCRIPTION_PAUSED",
+		44: "ERROR_REASON_TOO_SOON",
+		45: "ERROR_REASON_TOO_MANY",
 	}
 	ErrorReason_value = map[string]int32{
 		"ERROR_REASON_UNSPECIFIED":               0,
@@ -335,6 +347,10 @@ var (
 		"ERROR_REASON_TOO_MANY_PENDING":          39,
 		"ERROR_REASON_RATE_LIMITED":              40,
 		"ERROR_REASON_ALREADY_HANDLED":           41,
+		"ERROR_REASON_ALREADY_USED_TRIAL":        42,
+		"ERROR_REASON_SUBSCRIPTION_PAUSED":       43,
+		"ERROR_REASON_TOO_SOON":                  44,
+		"ERROR_REASON_TOO_MANY":                  45,
 	}
 )
 
@@ -550,7 +566,7 @@ const file_restaurant_v1_common_proto_rawDesc = "" +
 	"\amessage\x18\x03 \x01(\tR\amessage\"K\n" +
 	"\x0fManagerApproval\x12&\n" +
 	"\x0fmanager_user_id\x18\x01 \x01(\tR\rmanagerUserId\x12\x10\n" +
-	"\x03pin\x18\x02 \x01(\tR\x03pin*s\n" +
+	"\x03pin\x18\x02 \x01(\tR\x03pin*\x86\x01\n" +
 	"\x04Role\x12\x14\n" +
 	"\x10ROLE_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
@@ -558,7 +574,8 @@ const file_restaurant_v1_common_proto_rawDesc = "" +
 	"\fROLE_MANAGER\x10\x02\x12\x10\n" +
 	"\fROLE_CASHIER\x10\x03\x12\x0f\n" +
 	"\vROLE_WAITER\x10\x04\x12\x10\n" +
-	"\fROLE_KITCHEN\x10\x05*F\n" +
+	"\fROLE_KITCHEN\x10\x05\x12\x11\n" +
+	"\rROLE_OPERATOR\x10\x06*F\n" +
 	"\bLanguage\x12\x18\n" +
 	"\x14LANGUAGE_UNSPECIFIED\x10\x00\x12\x0f\n" +
 	"\vLANGUAGE_EN\x10\x01\x12\x0f\n" +
@@ -566,8 +583,7 @@ const file_restaurant_v1_common_proto_rawDesc = "" +
 	"\x04Move\x12\x14\n" +
 	"\x10MOVE_UNSPECIFIED\x10\x00\x12\v\n" +
 	"\aMOVE_UP\x10\x01\x12\r\n" +
-	"\tMOVE_DOWN\x10\x02*\xc7\n" +
-	"\n" +
+	"\tMOVE_DOWN\x10\x02*\xc8\v\n" +
 	"\vErrorReason\x12\x1c\n" +
 	"\x18ERROR_REASON_UNSPECIFIED\x10\x00\x12$\n" +
 	" ERROR_REASON_INVALID_CREDENTIALS\x10\x01\x12\x1b\n" +
@@ -609,7 +625,11 @@ const file_restaurant_v1_common_proto_rawDesc = "" +
 	"\x1fERROR_REASON_GUEST_ORDERING_OFF\x10&\x12!\n" +
 	"\x1dERROR_REASON_TOO_MANY_PENDING\x10'\x12\x1d\n" +
 	"\x19ERROR_REASON_RATE_LIMITED\x10(\x12 \n" +
-	"\x1cERROR_REASON_ALREADY_HANDLED\x10)B\xb5\x01\n" +
+	"\x1cERROR_REASON_ALREADY_HANDLED\x10)\x12#\n" +
+	"\x1fERROR_REASON_ALREADY_USED_TRIAL\x10*\x12$\n" +
+	" ERROR_REASON_SUBSCRIPTION_PAUSED\x10+\x12\x19\n" +
+	"\x15ERROR_REASON_TOO_SOON\x10,\x12\x19\n" +
+	"\x15ERROR_REASON_TOO_MANY\x10-B\xb5\x01\n" +
 	"\x11com.restaurant.v1B\vCommonProtoP\x01Z>github.com/oneaccord/restro/api/gen/restaurant/v1;restaurantv1\xa2\x02\x03RXX\xaa\x02\rRestaurant.V1\xca\x02\rRestaurant\\V1\xe2\x02\x19Restaurant\\V1\\GPBMetadata\xea\x02\x0eRestaurant::V1b\x06proto3"
 
 var (

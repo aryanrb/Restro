@@ -49,6 +49,9 @@ func (h *Handler) GetSession(ctx context.Context, _ *connect.Request[restaurantv
 	if actor.LoggedIn() {
 		sess.User = toProtoUser(*actor.User)
 	}
+	if actor.Restaurant != nil {
+		sess.RestaurantId, sess.RestaurantName = actor.Restaurant.ID.String(), actor.Restaurant.Name
+	}
 	return connect.NewResponse(sess), nil
 }
 
@@ -209,6 +212,8 @@ func protoRole(role string) restaurantv1.Role {
 		return restaurantv1.Role_ROLE_WAITER
 	case RoleKitchen:
 		return restaurantv1.Role_ROLE_KITCHEN
+	case RoleOperator:
+		return restaurantv1.Role_ROLE_OPERATOR
 	default:
 		return restaurantv1.Role_ROLE_UNSPECIFIED
 	}
@@ -226,6 +231,8 @@ func roleString(r restaurantv1.Role) string {
 		return RoleWaiter
 	case restaurantv1.Role_ROLE_KITCHEN:
 		return RoleKitchen
+	case restaurantv1.Role_ROLE_OPERATOR:
+		return RoleOperator
 	default:
 		return ""
 	}

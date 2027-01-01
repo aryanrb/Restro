@@ -47,7 +47,7 @@ func TestKitchenRPCsRequireKitchenRole(t *testing.T) {
 	// auth interceptor, exactly as a request would be.
 	as := func(role string) context.Context {
 		username := "u-" + uuid.NewString()[:8]
-		if _, err := q.CreateUser(ctx, sqlc.CreateUserParams{
+		if _, err := q.CreateUser(ctx, sqlc.CreateUserParams{RestaurantID: dbx.FirstRestaurantID(ctx, q),
 			Name: role, Role: role, Username: dbx.Text(username), PasswordHash: dbx.Text(pwHash), Language: "en", Active: true,
 		}); err != nil {
 			t.Fatalf("create user: %v", err)

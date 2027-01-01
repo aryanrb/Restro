@@ -144,11 +144,15 @@ func (x *Device) GetLabel() string {
 
 // Current session. user is unset when nobody is logged in — GetSession never errors.
 type Session struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	User          *User                  `protobuf:"bytes,1,opt,name=user,proto3,oneof" json:"user,omitempty"`
-	Device        *Device                `protobuf:"bytes,2,opt,name=device,proto3" json:"device,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	User   *User                  `protobuf:"bytes,1,opt,name=user,proto3,oneof" json:"user,omitempty"`
+	Device *Device                `protobuf:"bytes,2,opt,name=device,proto3" json:"device,omitempty"`
+	// The restaurant the session (or, logged out, the enrolled device) acts for.
+	// Empty for Restro operators and for un-enrolled, logged-out browsers.
+	RestaurantId   string `protobuf:"bytes,3,opt,name=restaurant_id,json=restaurantId,proto3" json:"restaurant_id,omitempty"`
+	RestaurantName string `protobuf:"bytes,4,opt,name=restaurant_name,json=restaurantName,proto3" json:"restaurant_name,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Session) Reset() {
@@ -195,6 +199,20 @@ func (x *Session) GetDevice() *Device {
 	return nil
 }
 
+func (x *Session) GetRestaurantId() string {
+	if x != nil {
+		return x.RestaurantId
+	}
+	return ""
+}
+
+func (x *Session) GetRestaurantName() string {
+	if x != nil {
+		return x.RestaurantName
+	}
+	return ""
+}
+
 type GetSessionRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -232,9 +250,12 @@ func (*GetSessionRequest) Descriptor() ([]byte, []int) {
 }
 
 type PasswordLoginRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Username      string                 `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
-	Password      string                 `protobuf:"bytes,2,opt,name=password,proto3" json:"password,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// An email address (owners/managers; one global login identity, case-insensitive)
+	// or a username, which is unique only within a restaurant and is resolved by the
+	// enrolled device's restaurant (or, with no device, only when unambiguous).
+	Username      string `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
+	Password      string `protobuf:"bytes,2,opt,name=password,proto3" json:"password,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1109,10 +1130,12 @@ const file_restaurant_v1_auth_proto_rawDesc = "" +
 	"\blanguage\x18\x04 \x01(\x0e2\x17.restaurant.v1.LanguageR\blanguage\"6\n" +
 	"\x06Device\x12\x16\n" +
 	"\x06shared\x18\x01 \x01(\bR\x06shared\x12\x14\n" +
-	"\x05label\x18\x02 \x01(\tR\x05label\"o\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\"\xbd\x01\n" +
 	"\aSession\x12,\n" +
 	"\x04user\x18\x01 \x01(\v2\x13.restaurant.v1.UserH\x00R\x04user\x88\x01\x01\x12-\n" +
-	"\x06device\x18\x02 \x01(\v2\x15.restaurant.v1.DeviceR\x06deviceB\a\n" +
+	"\x06device\x18\x02 \x01(\v2\x15.restaurant.v1.DeviceR\x06device\x12#\n" +
+	"\rrestaurant_id\x18\x03 \x01(\tR\frestaurantId\x12'\n" +
+	"\x0frestaurant_name\x18\x04 \x01(\tR\x0erestaurantNameB\a\n" +
 	"\x05_user\"\x13\n" +
 	"\x11GetSessionRequest\"`\n" +
 	"\x14PasswordLoginRequest\x12#\n" +

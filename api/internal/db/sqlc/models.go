@@ -162,11 +162,12 @@ type CustomerBalance struct {
 }
 
 type Device struct {
-	ID        uuid.UUID `json:"id"`
-	TokenHash string    `json:"token_hash"`
-	Label     string    `json:"label"`
-	Shared    bool      `json:"shared"`
-	CreatedAt time.Time `json:"created_at"`
+	ID           uuid.UUID   `json:"id"`
+	TokenHash    string      `json:"token_hash"`
+	Label        string      `json:"label"`
+	Shared       bool        `json:"shared"`
+	CreatedAt    time.Time   `json:"created_at"`
+	RestaurantID pgtype.UUID `json:"restaurant_id"`
 }
 
 type DiningTable struct {
@@ -443,6 +444,12 @@ type OrderItemModifier struct {
 	PriceDeltaPaisa int64     `json:"price_delta_paisa"`
 }
 
+type Organisation struct {
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type Payment struct {
 	ID                     uuid.UUID   `json:"id"`
 	InvoiceID              uuid.UUID   `json:"invoice_id"`
@@ -617,19 +624,47 @@ type ReservationSetting struct {
 	UpdatedAt        time.Time `json:"updated_at"`
 }
 
+type Restaurant struct {
+	ID                 uuid.UUID          `json:"id"`
+	OrganisationID     uuid.UUID          `json:"organisation_id"`
+	Name               string             `json:"name"`
+	CreatedAt          time.Time          `json:"created_at"`
+	TrialEndsAt        time.Time          `json:"trial_ends_at"`
+	PaidUntil          pgtype.Timestamptz `json:"paid_until"`
+	Paused             bool               `json:"paused"`
+	Founding           bool               `json:"founding"`
+	EmailVerified      bool               `json:"email_verified"`
+	VerifyBy           pgtype.Timestamptz `json:"verify_by"`
+	PriceNpr           int64              `json:"price_npr"`
+	Mobile             string             `json:"mobile"`
+	City               string             `json:"city"`
+	PrinterTested      bool               `json:"printer_tested"`
+	CashOnly           bool               `json:"cash_only"`
+	NoPan              bool               `json:"no_pan"`
+	ChecklistDismissed bool               `json:"checklist_dismissed"`
+}
+
+type RestaurantStaff struct {
+	UserID       uuid.UUID `json:"user_id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	Role         string    `json:"role"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
 type SchemaBaseline struct {
 	ID        int32     `json:"id"`
 	AppliedAt time.Time `json:"applied_at"`
 }
 
 type Session struct {
-	ID        uuid.UUID          `json:"id"`
-	TokenHash string             `json:"token_hash"`
-	UserID    uuid.UUID          `json:"user_id"`
-	DeviceID  pgtype.UUID        `json:"device_id"`
-	ExpiresAt time.Time          `json:"expires_at"`
-	CreatedAt time.Time          `json:"created_at"`
-	RevokedAt pgtype.Timestamptz `json:"revoked_at"`
+	ID           uuid.UUID          `json:"id"`
+	TokenHash    string             `json:"token_hash"`
+	UserID       uuid.UUID          `json:"user_id"`
+	DeviceID     pgtype.UUID        `json:"device_id"`
+	ExpiresAt    time.Time          `json:"expires_at"`
+	CreatedAt    time.Time          `json:"created_at"`
+	RevokedAt    pgtype.Timestamptz `json:"revoked_at"`
+	RestaurantID pgtype.UUID        `json:"restaurant_id"`
 }
 
 type Setting struct {
@@ -793,6 +828,8 @@ type User struct {
 	PinLockedUntil    pgtype.Timestamptz `json:"pin_locked_until"`
 	PinLockoutCount   int32              `json:"pin_lockout_count"`
 	Phone             string             `json:"phone"`
+	Email             pgtype.Text        `json:"email"`
+	RestaurantID      pgtype.UUID        `json:"restaurant_id"`
 }
 
 type VariantRecipe struct {

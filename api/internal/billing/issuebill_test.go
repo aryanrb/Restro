@@ -83,7 +83,7 @@ func (f *billFixture) as(role string) context.Context {
 		f.t.Fatal(err)
 	}
 	username := "u-" + uuid.NewString()[:8]
-	if _, err := sqlc.New(f.pool).CreateUser(ctx, sqlc.CreateUserParams{
+	if _, err := sqlc.New(f.pool).CreateUser(ctx, sqlc.CreateUserParams{RestaurantID: dbx.FirstRestaurantID(ctx, sqlc.New(f.pool)),
 		Name: role, Role: role, Username: dbx.Text(username), PasswordHash: dbx.Text(hash), Language: "en", Active: true,
 	}); err != nil {
 		f.t.Fatalf("create user: %v", err)

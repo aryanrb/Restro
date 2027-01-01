@@ -13,6 +13,9 @@ const (
 	RoleCashier = "CASHIER"
 	RoleWaiter  = "WAITER"
 	RoleKitchen = "KITCHEN"
+	// RoleOperator is Restro staff (the console). Operators belong to no
+	// restaurant (users.restaurant_id IS NULL) and are never created by SaveStaff.
+	RoleOperator = "OPERATOR"
 )
 
 func isPrivileged(role string) bool { return role == RoleOwner || role == RoleManager }
