@@ -20,7 +20,7 @@ services:
       - key: RUNTIME_ENV
         value: prod
       - key: CORS_ORIGINS
-        value: https://restro-web.onrender.com
+        value: https://restro-web-0odn.onrender.com
       - key: SIGNUP_ENABLED
         value: "true"
       - key: SEED_OPERATOR_EMAIL # first Restro operator (console login)
@@ -50,7 +50,7 @@ services:
     routes:
       - type: rewrite
         source: /api/*
-        destination: https://restro-api.onrender.com/api/*
+        destination: https://restro-api-0odn.onrender.com/api/*
 
 databases:
   - name: restro-db
