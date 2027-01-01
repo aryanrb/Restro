@@ -34,25 +34,50 @@ func NewHandler(svc *Service, secure bool) *Handler { return &Handler{svc: svc, 
 func (h *Handler) WithCrossSiteCookies(on bool) *Handler { h.crossSite = on; return h }
 
 func (h *Handler) setCookie(header http.Header, name, value string, maxAge int) {
-	c := &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: h.secure, MaxAge: maxAge}
-	if h.crossSite {
+	setCookie(header, name, value, maxAge, h.secure, h.crossSite)
+}
+
+func setCookie(header http.Header, name, value string, maxAge int, secure, crossSite bool) {
+	c := &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: secure, MaxAge: maxAge}
+	if crossSite {
 		c.SameSite, c.Secure = http.SameSiteNoneMode, true
 	}
 	header.Add("Set-Cookie", c.String())
+}
+
+// SetSessionCookie sets the rm_session cookie exactly as AuthService's logins do
+// (secure = Secure flag, crossSite = SameSite=None; Secure). Used by AccountService.
+func SetSessionCookie(header http.Header, token string, secure, crossSite bool) {
+	setCookie(header, sessionCookie, token, int(sessionTTL.Seconds()), secure, crossSite)
+}
+
+// SetDeviceCookie sets the rm_device cookie exactly as EnrollDevice does.
+func SetDeviceCookie(header http.Header, token string, secure, crossSite bool) {
+	setCookie(header, deviceCookie, token, deviceMaxAge, secure, crossSite)
+}
+
+// ProtoSession is the Session message for a user (nil = logged out), device
+// (nil = not enrolled) and restaurant (nil = none, e.g. operators).
+func ProtoSession(u *sqlc.User, d *sqlc.Device, r *sqlc.Restaurant) *restaurantv1.Session {
+	sess := &restaurantv1.Session{Device: protoDevice(d)}
+	if u != nil {
+		sess.User = toProtoUser(*u)
+	}
+	if r != nil {
+		sess.RestaurantId, sess.RestaurantName = r.ID.String(), r.Name
+	}
+	return sess
 }
 
 // --- AuthService ---
 
 func (h *Handler) GetSession(ctx context.Context, _ *connect.Request[restaurantv1.GetSessionRequest]) (*connect.Response[restaurantv1.Session], error) {
 	actor := ActorFrom(ctx)
-	sess := &restaurantv1.Session{Device: protoDevice(actor.Device)}
+	var u *sqlc.User
 	if actor.LoggedIn() {
-		sess.User = toProtoUser(*actor.User)
+		u = actor.User
 	}
-	if actor.Restaurant != nil {
-		sess.RestaurantId, sess.RestaurantName = actor.Restaurant.ID.String(), actor.Restaurant.Name
-	}
-	return connect.NewResponse(sess), nil
+	return connect.NewResponse(ProtoSession(u, actor.Device, actor.Restaurant)), nil
 }
 
 func (h *Handler) PasswordLogin(ctx context.Context, req *connect.Request[restaurantv1.PasswordLoginRequest]) (*connect.Response[restaurantv1.User], error) {

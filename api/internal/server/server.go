@@ -186,7 +186,8 @@ func New(d Deps) *echo.Echo {
 	mailer := mail.New(mail.Config{SMTPURL: d.Cfg.SMTPURL, From: d.Cfg.MailFrom, Env: d.Cfg.Env}, d.Log)
 	q := sqlc.New(d.Pool)
 	accountPath, accountHH := restaurantv1connect.NewAccountServiceHandler(
-		account.NewHandler(account.New(d.Pool, q, authSvc, mailer, googleauth.New(d.Cfg.GoogleClientID), d.Cfg)), ic)
+		account.NewHandler(account.New(d.Pool, q, authSvc, mailer, googleauth.New(d.Cfg.GoogleClientID), d.Cfg, d.Log),
+			d.Cfg.Env == "prod", d.Cfg.CookieCrossSite), ic)
 	mount(e, accountPath, accountHH)
 	subscriptionPath, subscriptionHH := restaurantv1connect.NewSubscriptionServiceHandler(subscription.NewHandler(subscription.New(d.Pool, q)), ic)
 	mount(e, subscriptionPath, subscriptionHH)

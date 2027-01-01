@@ -13,13 +13,21 @@ import (
 	"github.com/oneaccord/restro/api/internal/server"
 )
 
-// The four signup services are mounted under /api: their skeletons answer
-// unimplemented (HTTP 501), not 404.
+// The four signup services are mounted under /api: AccountService answers
+// (signup is off in a zero Config → failed_precondition, HTTP 400); the other
+// skeletons answer unimplemented (HTTP 501), not 404.
 func TestSignupServicesMounted(t *testing.T) {
 	h := server.New(server.Deps{Cfg: &config.Config{Env: "dev"}, Log: zap.NewNop(), Hub: realtime.NewHub()})
+	req := httptest.NewRequest(http.MethodPost, "/api/restaurant.v1.AccountService/Signup", strings.NewReader(
+		`{"name":"Ram","restaurantName":"Momo House","email":"ram@example.com",`+
+			`"mobile":"9800000000","password":"secret123","language":"LANGUAGE_EN"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "failed_precondition") {
+		t.Fatalf("Signup: status = %d, want 400 failed_precondition (%s)", rec.Code, rec.Body.String())
+	}
 	for path, body := range map[string]string{
-		"/api/restaurant.v1.AccountService/Signup": `{"name":"Ram","restaurantName":"Momo House","email":"ram@example.com",` +
-			`"mobile":"9800000000","password":"secret123","language":"LANGUAGE_EN"}`,
 		"/api/restaurant.v1.SubscriptionService/GetSubscription": `{}`,
 		"/api/restaurant.v1.SetupService/GetChecklist":           `{}`,
 		"/api/restaurant.v1.ConsoleService/ListRestaurants":      `{}`,
