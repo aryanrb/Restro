@@ -24,7 +24,7 @@ Resume rule: a task is done only when its box is ticked here **and** its commit 
 - [x] Task 4 — Contracts and schema for the four signup services (skeletons)
 - [ ] Task 5 — SubscriptionService + pause enforcement
 - [ ] Task 6 — AccountService (signup, verify, reset, Google)
-- [ ] Task 7 — SetupService (checklist)
+- [x] Task 7 — SetupService (checklist)
 - [ ] Task 8 — ConsoleService (Restro operators)
 - [ ] Task 9 — Web app: real adapters, switch signup on in real mode, real-server e2e
 - [ ] Task 10 — Ops and docs (CLAUDE.md header, .env.example, handoff, deploy notes)
@@ -332,3 +332,8 @@ Repo: `restaurant-management` (branch `feat/signup-backend`), dir `web/`.
 - Task 4: Ruling: `restaurant_notes` also gets `DEFAULT app_restaurant_id()` and the tenant RLS policy (plan was silent); the console reaches it unscoped — cost if wrong: none.
 - Task 4: Ruling: `googleauth` verifies ID tokens through Google's tokeninfo endpoint (checks aud = GOOGLE_CLIENT_ID, issuer, email_verified) instead of local JWKS signature checks — no new dependency; one HTTPS call per Google sign-in, which is rare — cost if wrong: swap in a JWKS verifier behind the same `Verifier` interface.
 - Task 4: Ruling: `mail.New(mail.Config{SMTPURL, From, Env}, log)` takes a small config struct rather than `*config.Config` (no mail→config import); the dev route answers JSON `{"code": "<6 digits or empty>"}` — Task 9's e2e reads `.code` — cost if wrong: trivial.
+- Task 7: Ruling: step rules follow the mock where it is more specific than the spec: trimmed text fields, STAFF counts only active users, TABLES counts any table including inactive ones. Dismiss needs the first order and Mark*/Dismiss are OWNER-only, as the plan and spec §5.2 say, although the mock lets MANAGER do them and allows Dismiss at any time. The web shows the checklist only to the owner and offers Dismiss only after the first order, so users see no difference. Cost if wrong: small role or condition changes in `setup/service.go`.
+- Task 7: Ruling: one query `GetChecklistData` returns the raw facts (flags, text checks, active item count, EXISTS for tables/PIN staff/issued invoice) and the Go side combines them into the seven steps (`setup.checklist`), so the step rules live in one small function — every subquery also filters `restaurant_id = r.id` on top of RLS — cost if wrong: none.
+- Task 7: Ruling: Dismiss re-reads the checklist data inside its own transaction and writes `setup.dismissed`; Mark* are idempotent (a second call just sets the flag again and writes another audit row) — cost if wrong: duplicate audit rows on double-clicks, harmless.
+- Task 7: Ruling: audit rows use `entity = 'restaurant'`, `entity_id = <restaurant id>`, actions `setup.printer_tested|cash_only|no_pan|dismissed` — cost if wrong: trivial rename.
+- Task 7: Ruling: `server/signup_mount_test.go` no longer expects SetupService to answer 501; new `TestSetupServiceMounted` expects a logged-out GetChecklist to answer 401. Tasks 5/6/8 will make the same edit for their services — cost if wrong: a trivial merge conflict in that map.

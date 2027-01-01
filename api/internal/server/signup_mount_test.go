@@ -21,7 +21,6 @@ func TestSignupServicesMounted(t *testing.T) {
 		"/api/restaurant.v1.AccountService/Signup": `{"name":"Ram","restaurantName":"Momo House","email":"ram@example.com",` +
 			`"mobile":"9800000000","password":"secret123","language":"LANGUAGE_EN"}`,
 		"/api/restaurant.v1.SubscriptionService/GetSubscription": `{}`,
-		"/api/restaurant.v1.SetupService/GetChecklist":           `{}`,
 		"/api/restaurant.v1.ConsoleService/ListRestaurants":      `{}`,
 	} {
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
@@ -31,6 +30,19 @@ func TestSignupServicesMounted(t *testing.T) {
 		if rec.Code != http.StatusNotImplemented || !strings.Contains(rec.Body.String(), "unimplemented") {
 			t.Fatalf("%s: status = %d, want 501 unimplemented (%s)", path, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+// SetupService is implemented: a logged-out call is mounted and answers
+// unauthenticated (401), not 404 or 501.
+func TestSetupServiceMounted(t *testing.T) {
+	h := server.New(server.Deps{Cfg: &config.Config{Env: "dev"}, Log: zap.NewNop(), Hub: realtime.NewHub()})
+	req := httptest.NewRequest(http.MethodPost, "/api/restaurant.v1.SetupService/GetChecklist", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401 (%s)", rec.Code, rec.Body.String())
 	}
 }
 
