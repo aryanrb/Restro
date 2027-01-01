@@ -656,6 +656,7 @@ type Setting struct {
 	QrFonepayUrl         string    `json:"qr_fonepay_url"`
 	QrOtherUrl           string    `json:"qr_other_url"`
 	GuestOrdering        bool      `json:"guest_ordering"`
+	HoldAndFire          bool      `json:"hold_and_fire"`
 }
 
 type Shift struct {

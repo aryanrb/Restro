@@ -44,6 +44,10 @@ func (s *Service) UpdateSettings(ctx context.Context, in *restaurantv1.SettingsI
 		if in.GuestOrdering != nil {
 			guest = in.GetGuestOrdering()
 		}
+		hold := before.HoldAndFire
+		if in.HoldAndFire != nil {
+			hold = in.GetHoldAndFire()
+		}
 		u, e := q.UpdateSettings(ctx, sqlc.UpdateSettingsParams{
 			Version: version,
 			NameEn:  in.GetName().GetEn(), NameNe: in.GetName().GetNe(),
@@ -52,7 +56,7 @@ func (s *Service) UpdateSettings(ctx context.Context, in *restaurantv1.SettingsI
 			ServiceChargeEnabled: in.GetServiceChargeEnabled(), ServiceChargeRateBp: in.GetServiceChargeRateBp(),
 			ReceiptWidth: receiptWidthStr(in.GetReceiptWidth()), RoundTotalToRupee: in.GetRoundTotalToRupee(),
 			DefaultLanguage: langStr(in.GetDefaultLanguage()), KdsYellowMinutes: in.GetKdsYellowMinutes(), KdsRedMinutes: in.GetKdsRedMinutes(),
-			GuestOrdering: guest,
+			GuestOrdering: guest, HoldAndFire: hold,
 		})
 		if errors.Is(e, pgx.ErrNoRows) {
 			return connecterr.StaleVersion("settings changed; reload and retry")

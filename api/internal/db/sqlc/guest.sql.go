@@ -537,7 +537,7 @@ func (q *Queries) OpenOrdersOfTable(ctx context.Context, tableID pgtype.UUID) ([
 
 const setSettingsGuestOrdering = `-- name: SetSettingsGuestOrdering :one
 UPDATE settings SET guest_ordering = $1, version = version + 1, updated_at = now()
-WHERE id = 1 RETURNING id, version, name_en, name_ne, address, phone, pan_number, vat_registered, prices_include_vat, vat_rate_bp, service_charge_enabled, service_charge_rate_bp, billing_mode, receipt_width, round_total_to_rupee, default_language, kds_yellow_minutes, kds_red_minutes, logo_url, updated_at, qr_fonepay_url, qr_other_url, guest_ordering
+WHERE id = 1 RETURNING id, version, name_en, name_ne, address, phone, pan_number, vat_registered, prices_include_vat, vat_rate_bp, service_charge_enabled, service_charge_rate_bp, billing_mode, receipt_width, round_total_to_rupee, default_language, kds_yellow_minutes, kds_red_minutes, logo_url, updated_at, qr_fonepay_url, qr_other_url, guest_ordering, hold_and_fire
 `
 
 func (q *Queries) SetSettingsGuestOrdering(ctx context.Context, guestOrdering bool) (Setting, error) {
@@ -567,6 +567,7 @@ func (q *Queries) SetSettingsGuestOrdering(ctx context.Context, guestOrdering bo
 		&i.QrFonepayUrl,
 		&i.QrOtherUrl,
 		&i.GuestOrdering,
+		&i.HoldAndFire,
 	)
 	return i, err
 }
