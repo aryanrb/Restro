@@ -1,7 +1,37 @@
 # CLAUDE.md — Restaurant POS backend
 
-Context for AI agents working in this repo. Go API for a single-restaurant POS
-(Nepal). One deployment per restaurant — **no `restaurant_id` columns, no tenancy.**
+Context for AI agents working in this repo. Go API for a restaurant POS (Nepal).
+**One shared deployment serves many restaurants**, each isolated by a `restaurant_id`
+column on every per-restaurant table plus Postgres row-level security (RLS). Owners
+self-sign up (AccountService), get a 30-day trial (SubscriptionService), follow a setup
+checklist (SetupService); Restro operators run the console (ConsoleService).
+
+## Multi-tenancy (read before touching queries)
+- The request context says which restaurant it acts for (`internal/tenant`:
+  `WithRestaurant`, set by the auth interceptor from the session/device). The pool's
+  `PrepareConn` hook stamps it on every acquired connection as `app.restaurant_id`;
+  the app runs as the non-owner role `restro_app` (`SET ROLE` after connect), so the
+  `tenant_isolation` RLS policies apply even with the owner's credentials.
+- **A new query needs no `restaurant_id` plumbing**: INSERTs get the column from its
+  default `app_restaurant_id()`, and RLS filters reads/updates. Singleton rows
+  (settings, counters) are read `WHERE restaurant_id = app_restaurant_id()`, never
+  `WHERE id = 1`. A context with no restaurant sees zero rows and cannot insert (fails closed).
+- **A new per-restaurant table** gets `restaurant_id uuid NOT NULL DEFAULT app_restaurant_id()
+  REFERENCES restaurants`, an index on it, `ENABLE ROW LEVEL SECURITY` and the same
+  `tenant_isolation` policy as in `023_rls.sql` (copy it). Per-restaurant unique keys
+  include `restaurant_id` (usernames, invoice numbers per restaurant/fiscal year/mode).
+- **Never use `tenant.Unscoped(ctx)` outside** auth lookups (sessions, login identity,
+  devices), public guest/loyalty lookups by a global code, background jobs that fan
+  out over restaurants (then `tenant.WithRestaurant` per restaurant), signup, and the
+  console. Unscoped code that writes must switch to the restaurant first
+  (the sqlc query `SetRestaurantScope` inside the tx, as `console` does) so the audit row lands in the right restaurant.
+- Realtime events carry the restaurant from the context (`Hub.Broadcast(ctx, ev)`);
+  a socket only gets its own restaurant's events.
+- PAUSED restaurants (trial/grace over, or paused by an operator) get
+  `SUBSCRIPTION_PAUSED` on new orders and bills only (`subscription.PauseInterceptor`).
+- Migrations run as the owner role; migration 023 creates `restro_app` (the owner must
+  be allowed to `CREATE ROLE`, or an admin creates it once). Tests: fixtures that need
+  owner powers (TRUNCATE) use `dbtest.Admin()`.
 
 ## Stack
 Go 1.26 · **ConnectRPC** (connect-go) over **Echo** · PostgreSQL 17 · pgx/v5 ·
@@ -25,7 +55,8 @@ api/
     connecterr/                # service errors -> connect.Error + machine-readable ErrorInfo
     realtime/                  # in-process websocket hub (server->client pokes only)
     server/                    # Echo bootstrap, middleware, mounts Connect services under /api
-    <domain>/                  # auth, (later) settings, menu, floor, orders, kitchen, billing, ...
+    tenant/ tenancy/           # request → restaurant scope; orgs/restaurants/memberships
+    <domain>/                  # auth, account, subscription, setup, console, menu, orders, billing, ...
       service.go               #   business logic: owns rules, DB access, errors, audit
       handler.go               #   thin Connect impl: proto <-> service, cookies
       middleware.go            #   (auth) session-loading interceptor

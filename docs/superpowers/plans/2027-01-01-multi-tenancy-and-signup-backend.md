@@ -26,8 +26,8 @@ Resume rule: a task is done only when its box is ticked here **and** its commit 
 - [x] Task 6 — AccountService (signup, verify, reset, Google)
 - [x] Task 7 — SetupService (checklist)
 - [x] Task 8 — ConsoleService (Restro operators)
-- [ ] Task 9 — Web app: real adapters, switch signup on in real mode, real-server e2e
-- [ ] Task 10 — Ops and docs (CLAUDE.md header, .env.example, handoff, deploy notes)
+- [x] Task 9 — Web app: real adapters, switch signup on in real mode, real-server e2e
+- [x] Task 10 — Ops and docs (CLAUDE.md header, .env.example, handoff, deploy notes)
 
 Decisions taken while executing go in **Rulings log** at the bottom of this file, one line each: `Task N: Ruling: <what> — <why> — <cost if wrong>`.
 
@@ -284,12 +284,12 @@ Repo: `restaurant-management` (branch `feat/signup-backend`), dir `web/`.
 - Modify: `web/src/lib/api/real/index.ts` (wire them), `web/src/app/providers.tsx` (remove them from `notWiredServices`), `web/src/lib/subscription/use-subscription.ts` (`subscriptionsLive()` → true in real mode too, unless `NEXT_PUBLIC_SIGNUP_LIVE === "false"`), `web/src/components/auth/google-button.tsx` (real mode: shown only when `NEXT_PUBLIC_GOOGLE_CLIENT_ID` is set; uses Google Identity Services to get the ID token), regenerate TS from the new protos (`pnpm gen` or the repo's buf script), `web/src/lib/api/real/live.e2e.test.ts` (new step), `web/src/lib/auth` login label stays "Email or username"
 - Test: the adapter tests + live e2e
 
-- [ ] **Step 1: Failing tests:** adapter tests map each RPC both ways (enum ↔ string, Timestamp ↔ ISO, errors ALREADY_USED_TRIAL/TOO_SOON/TOO_MANY/SUBSCRIPTION_PAUSED ↔ `ApiError.reason`); `subscription.test.tsx` gains "real mode shows the trial banner when the server says TRIAL".
-- [ ] **Step 2: Run** `cd web && npx vitest run src/lib/api/real src/components/subscription` — Expected: FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Live e2e step** in `live.e2e.test.ts`: signup a new restaurant → read the code from `GET /api/dev/last-code` → verify → checklist 0/7 → create 5 items/table/waiter → operator (seeded) confirms a reported payment → subscription ACTIVE; restaurant B cannot see restaurant A's menu. Run against a local API on the 5433 DB. Expected: all live steps pass.
-- [ ] **Step 5: Run** full web suite `npx vitest run`, `pnpm typecheck`, `pnpm lint`, `pnpm e2e` — Expected: all pass.
-- [ ] **Step 6: Commit** `feat(web): real signup, subscription, setup and console adapters`.
+- [x] **Step 1: Failing tests:** adapter tests map each RPC both ways (enum ↔ string, Timestamp ↔ ISO, errors ALREADY_USED_TRIAL/TOO_SOON/TOO_MANY/SUBSCRIPTION_PAUSED ↔ `ApiError.reason`); `subscription.test.tsx` gains "real mode shows the trial banner when the server says TRIAL".
+- [x] **Step 2: Run** `cd web && npx vitest run src/lib/api/real src/components/subscription` — Expected: FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Live e2e step** in `live.e2e.test.ts`: signup a new restaurant → read the code from `GET /api/dev/last-code` → verify → checklist 0/7 → create 5 items/table/waiter → operator (seeded) confirms a reported payment → subscription ACTIVE; restaurant B cannot see restaurant A's menu. Run against a local API on the 5433 DB. Expected: all live steps pass.
+- [x] **Step 5: Run** full web suite `npx vitest run`, `pnpm typecheck`, `pnpm lint`, `pnpm e2e` — Expected: all pass.
+- [x] **Step 6: Commit** `feat(web): real signup, subscription, setup and console adapters`.
 
 ---
 
@@ -297,7 +297,7 @@ Repo: `restaurant-management` (branch `feat/signup-backend`), dir `web/`.
 
 **Files:** `restro-api/CLAUDE.md` (header: "one shared deployment, restaurant_id + RLS"; how to scope a new query; never use `tenant.Unscoped` outside auth/public/console/background), `api/.env.example` (all new vars), `docs/handoff/` (what changed, how to deploy: run migrations as the owner, the app `SET ROLE`s to `restro_app`; Neon note: the owner role must be allowed to `CREATE ROLE` or an admin creates `restro_app` once), `restaurant-management/docs/superpowers/specs/2026-11-30-signup-and-free-trial-design.md` §8 launch gates (tick Stage 4 services; remaining: SMTP, Google client ID, platform payment details, site `/go/trial/` → signup URL).
 
-- [ ] **Step 1:** Write the docs. **Step 2:** `go test -p 1 ./...` and the web suite once more — Expected: all pass. **Step 3: Commit** `docs: multi-tenant deployment and signup launch gates`.
+- [x] **Step 1:** Write the docs. **Step 2:** `go test -p 1 ./...` and the web suite once more — Expected: all pass. **Step 3: Commit** `docs: multi-tenant deployment and signup launch gates`.
 
 ---
 
@@ -358,3 +358,8 @@ Repo: `restaurant-management` (branch `feat/signup-backend`), dir `web/`.
 - Task 8: Ruling: the Task 5 subscription reader and the Task 6 reset-code issuer are injected as `console.SubscriptionReader` (`For(ctx, q, restaurant, now)`) and `console.CodeIssuer` (`IssueCode(ctx, q, email, purpose)`); `server.go` wires `TODO(merge)` stubs that return an error, so in this branch alone ListRestaurants and ResetOwnerPassword fail at runtime — cost if wrong: on merge, adapt Task 5/6's real functions to these two interfaces (a few lines in server.go).
 - Task 8: Ruling: every mutation locks the restaurant row, validates (`restaurant_id`/`id` parse → INVALID, missing → NOT_FOUND, ExtendTrial days ∉ {7,30} → INVALID `days`) and writes its audit row in a tx scoped to that restaurant; ResetOwnerPassword issues the code + audit in the tx and mails after commit (a mail failure leaves a valid unused code) — cost if wrong: none beyond one resend.
 - Task 8: Ruling: the seeded operator is named "Restro operator" (notes show it as `by`); the service file is `console.go` (per this plan's Files list) rather than the `service.go` convention — cost if wrong: rename.
+- Task 9: Ruling: the adapters, switch-on and Google button were already on the web's `feat/redesign` (from `feat/signup-backend`); this task verified them, regenerated the TS from the merged protos (comment-only diff) and added the live steps on web branch `feat/mt-t9-web` — cost if wrong: none.
+- Task 9: Ruling: the web signup form now treats `ALREADY_USED_TRIAL` with field `email` (the server's answer for a registered email) like the mock's `DUPLICATE` (taken-email message on the email field + "Log in instead"); other `ALREADY_USED_TRIAL` stays on mobile — the mock was not changed — cost if wrong: one line in `problemFor`.
+- Task 9: Ruling: the proto's `string.email` rule rejects an email with surrounding spaces before the service can normalise it (the Go `TestSignupEmailNormalised` calls the service directly, so it never sees protovalidate); the web real adapter now trims the email before sending (browsers' email inputs also strip it), rather than relaxing the contract — cost if wrong: a non-web client sending padded emails gets INVALID `email`.
+- Task 9: Ruling: the live signup block uses the operator `ops@restro.test` / `ops-pass-123` by default (override with `RESTRO_LIVE_OPERATOR_EMAIL`/`_PASSWORD`) and also checks the 5th wrong code is `TOO_MANY` and that an operator-paused restaurant gets `SUBSCRIPTION_PAUSED` on CreateOrder but still reads its menu — no server bugs were found — cost if wrong: none.
+- Task 10: Ruling: `api/.env.example` already listed every new var (added by Tasks 3–6), so Task 10 changed only CLAUDE.md, the new handoff note `docs/handoff/2027-01-01-multi-tenancy-and-signup.md` and the web spec's §8 tick (web branch `feat/mt-t9-web`) — cost if wrong: none.
